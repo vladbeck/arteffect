@@ -226,7 +226,6 @@ test('понятный отказ, если датчиков или камеры
   const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 } });
   const page = await ctx.newPage();
   await page.goto('/');
-  await expect(page.locator('#entry')).not.toContainText('На весь экран');
   await page.getByRole('button', { name: 'Включить визор' }).tap();
   await expect(page.locator('.fault')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
@@ -234,15 +233,23 @@ test('понятный отказ, если датчиков или камеры
   await ctx.close();
 });
 
-test('iPhone: подсказка про иконку в браузере, с иконки её нет', async ({ browser }) => {
+test('iPhone: про иконку сказано в конце игры, с иконки не сказано', async ({ browser }) => {
   for (const icon of [false, true]) {
     const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 553 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.addInitScript((v) => Object.defineProperty(navigator, 'standalone', { value: v }), icon);
-    await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Включить визор' })).toBeVisible();
-    await expect(page.getByText('На весь экран')).toHaveCount(icon ? 0 : 1);
-    await page.screenshot({ path: `${SHOTS}/0-iphone-${icon ? 'icon' : 'browser'}.png` });
+    await page.goto('/?test=1');
+    await expect(page.locator('#entry')).not.toContainText('Домой');
+    await page.getByRole('button', { name: 'Включить визор' }).tap();
+    await page.waitForFunction(() => window.ostatok?.game.scene === 1);
+    await page.evaluate(() => window.ostatok.game.go(7));
+    await speed(page, 6);
+    const again = page.getByRole('button', { name: 'Повторить' });
+    await expect(again).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#prize .home')).toHaveCount(icon ? 0 : 2);
+    await page.locator('#prize').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    await page.waitForTimeout(3300);
+    await shot(page, `7-prize-iphone-${icon ? 'icon' : 'browser'}`);
     await ctx.close();
   }
   const manifest = await (await fetch('http://localhost:4180/arteffect.webmanifest')).json();

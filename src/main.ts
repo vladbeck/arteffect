@@ -7,6 +7,7 @@ import { Game } from './game';
 import { PhoneEye, type CameraError, type Eye } from './input/camera';
 import { Orientation } from './input/orientation';
 import { TEXT } from './texts';
+import { apple, fromIcon } from './util';
 
 const params = new URLSearchParams(location.search);
 const debug = params.get('debug') === '1';
@@ -14,10 +15,6 @@ const debug = params.get('debug') === '1';
 const desktop = params.get('test') === '1' || (navigator.maxTouchPoints === 0 && matchMedia('(pointer: fine)').matches);
 /** Телефон, который в беззвучном режиме может заглушить игру. */
 const silentRisk = !desktop && !('audioSession' in navigator);
-
-/** iPhone и iPad: `standalone` есть только у них. true: игра открыта с иконки. */
-const apple = !desktop && 'standalone' in navigator;
-const fromIcon = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (apple && !!(navigator as { standalone?: boolean }).standalone);
 
 const entry = document.getElementById('entry')!;
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -62,7 +59,7 @@ function drawEntry(fault?: keyof typeof TEXT.errors) {
     if (fault) location.reload();
     else void begin(start);
   });
-  entry.replaceChildren(title, subtitle, outlines(), ...text, start, ...[...(apple && !fromIcon ? [TEXT.home] : []), TEXT.privacy].map((t) => el('p', 'small', t)));
+  entry.replaceChildren(title, subtitle, outlines(), ...text, start, el('p', 'small', TEXT.privacy));
 }
 
 async function begin(button: HTMLButtonElement) {

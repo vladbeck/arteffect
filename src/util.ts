@@ -26,3 +26,9 @@ export function visibleRect(w: number, h: number, aspect: number) {
   const vh = w / aspect;
   return { x: 0, y: (h - vh) / 2, w, h: vh };
 }
+
+/** iPhone и iPad: `standalone` есть только у них. */
+export const apple = navigator.maxTouchPoints > 0 && 'standalone' in navigator;
+/** Игра открыта с иконки, без панелей браузера. */
+export const fromIcon =
+  matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (apple && !!(navigator as { standalone?: boolean }).standalone);

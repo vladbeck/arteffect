@@ -1,4 +1,5 @@
 import { TEXT } from './texts';
+import { apple, fromIcon } from './util';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -42,7 +43,8 @@ export class Prize {
       again();
     }, { once: true });
     const title = Object.assign(document.createElement('h2'), { textContent: t.title });
-    this.el.replaceChildren(picture, title, ...t.text.map(p), square, ...t.pixel.map(p), button);
+    const home = apple && !fromIcon ? t.home.map((x) => Object.assign(p(x), { className: 'home' })) : [];
+    this.el.replaceChildren(picture, title, ...t.text.map(p), square, ...t.pixel.map(p), button, ...home);
     this.el.hidden = false;
     this.el.scrollTop = 0;
     void this.el.offsetHeight;

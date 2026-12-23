@@ -55,27 +55,15 @@ const state = (page: Page) =>
       yaw: (g as unknown as { orient: { mouse: { yaw: number } | null } }).orient.mouse?.yaw,
     };
   });
-/** Запоминает звуки касаний. Музыка молчит, чтобы её ноты не мешали. */
+type Struck = { piece: number; kind: string; hz: number; t: number };
+/** Запоминает звуки касаний. */
 const record = (page: Page) =>
-  page.evaluate(async () => {
-    const w = window as unknown as { ostatok: Debug; heard: { t: number; step: number; voice: string; notes: number[] }[]; dry: string[] };
-    const { sound } = w.ostatok.game;
-    w.heard = [];
-    w.dry = [];
-    sound.music.override = { stage: 'hush', colors: 0, seek: -1, fill: 0, still: false, jerk: false, slide: 0, reveal: 0 };
-    // Ждём, пока игра сама заметит тишину.
-    await new Promise((d) => setTimeout(d, 200));
-    sound.music.onPlay = (p) => w.heard.push({ t: p.t, step: p.step, voice: p.voice, notes: p.notes });
-    for (const k of ['click', 'knock'] as const) {
-      const was = sound[k].bind(sound);
-      sound[k] = () => (w.dry.push(k), was());
-    }
-  });
-const heard = (page: Page) =>
   page.evaluate(() => {
-    const w = window as unknown as { heard: { t: number; step: number; voice: string; notes: number[] }[]; dry: string[] };
-    return { notes: w.heard, dry: w.dry };
+    const w = window as unknown as { ostatok: Debug; heard: Struck[] };
+    w.heard = [];
+    w.ostatok.game.sound.metal.onStrike = (s) => w.heard.push(s);
   });
+const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: Struck[] }).heard);
 
 test('касание: фигуры, промах, поворот мышью, удержание', async ({ page }) => {
   const errors: string[] = [];
@@ -100,21 +88,20 @@ test('касание: фигуры, промах, поворот мышью, у�
     await page.waitForTimeout(1800);
   }
   let h = await heard(page);
-  expect(h.notes.map((n) => n.voice)).toEqual(['yellow', 'blue', 'red']);
-  // Цветные щёлкают сухо, бесцветная глухо.
-  expect(h.dry.filter((k) => k === 'knock').length).toBe(1);
+  // Цветные звенят, бесцветная глухая.
+  expect(h.map((n) => `${n.piece} ${n.kind}`)).toEqual(['0 full', '1 full', '2 full', '3 dull']);
 
   // Всё вернулось на место.
   await page.waitForTimeout(1500);
   for (const b of (await state(page)).back) expect(Math.abs(b)).toBeLessThan(0.4);
 
   // Мимо: рябь, без звука.
-  const before = (await heard(page)).notes.length;
+  const before = (await heard(page)).length;
   await page.mouse.click(30, 560);
   await page.waitForTimeout(150);
   expect((await state(page)).ripple).toBeLessThan(1);
   await page.screenshot({ path: `${SHOTS}/9-touch-c-ripple.png` });
-  expect((await heard(page)).notes.length).toBe(before);
+  expect((await heard(page)).length).toBe(before);
 
   // Перетаскивание поворачивает, а не толкает. Короткое нажатие не поворачивает.
   const p = await spot(page, 0);
@@ -126,7 +113,7 @@ test('касание: фигуры, промах, поворот мышью, у�
   await page.mouse.move(p[0] + 60, p[1], { steps: 6 });
   await page.mouse.up();
   expect((await state(page)).yaw).not.toBe(yaw);
-  expect((await heard(page)).notes.length).toBe(before);
+  expect((await heard(page)).length).toBe(before);
   await page.evaluate((v) => (window as unknown as { ostatok: Debug }).ostatok.orientation.lookAt(v, 10), yaw);
   await page.waitForTimeout(900);
 
@@ -139,7 +126,7 @@ test('касание: фигуры, промах, поворот мышью, у�
   await page.mouse.up();
   expect((await state(page)).singing).toBe(-1);
   h = await heard(page);
-  expect(h.notes.at(-1)!.voice).toBe('blue held');
+  expect(h.at(-1)).toMatchObject({ piece: 1, kind: 'bow' });
   // Фигура ушла из-под пальца: нота смолкает сама.
   await page.mouse.move(...(await spot(page, 1)));
   await page.mouse.down();
@@ -158,87 +145,84 @@ test('касание: 20 быстрых нажатий не превращают
   const r = await page.evaluate(
     async ([px, py]) => {
       const { game } = (window as unknown as { ostatok: Debug }).ostatok;
-      const music = game.sound.music as unknown as { touched: { to: number }[] };
-      let most = 0;
       let far = 0;
-      let turn = 0;
+      let peak = 0;
       const pieces: number[] = [];
+      game.sound.output();
       for (let i = 0; i < 20; i++) {
         const piece = game.press(px, py);
         pieces.push(piece);
         if (piece >= 0) game.lift(piece, false);
-        most = Math.max(most, music.touched.filter((l) => l.to > game.sound.ctx.currentTime).length);
         await new Promise((d) => setTimeout(d, 45));
-        turn = Math.max(turn, ...game.monument.parts.map((p) => Math.hypot(p.bend[1], p.bend[2])));
+        peak = Math.max(peak, game.sound.output().peak);
         far = Math.max(far, ...game.monument.parts.map((p) => Math.abs(p.bend[0])));
       }
-      game.sound.output();
-      await new Promise((d) => setTimeout(d, 250));
-      return { most, far, turn, pieces, peak: game.sound.output().peak, anchor: game.sound.music.anchor, six: game.sound.music.six };
+      return { far, pieces, peak };
     },
     [x, y],
   );
-  const { notes, dry } = await heard(page);
-  expect(dry.filter((k) => k === 'click').length).toBeGreaterThanOrEqual(15);
-  expect(notes.length).toBeGreaterThan(3);
-  expect(r.most).toBeLessThanOrEqual(6);
-  expect(new Set(notes.map((n) => n.step)).size, 'одна нота на шестнадцатую').toBe(notes.length);
-  for (const n of notes) {
-    const k = (n.t - r.anchor) / r.six;
-    expect(Math.abs(k - Math.round(k))).toBeLessThan(1e-6);
-  }
+  expect((await heard(page)).length).toBe(20);
   expect(r.far, 'фигура не улетает').toBeLessThan(11);
   expect(r.pieces, 'все нажатия попали в фигуру').toEqual(Array(20).fill(0));
   expect(r.peak).toBeGreaterThan(0.001);
   expect(r.peak).toBeLessThan(0.98);
 });
 
-test('касание: каждый голос отвечает разными нотами, удержание слышно и гаснет', async ({ page }) => {
-  await yard(page, 3);
-  await page.waitForTimeout(1000);
-  await record(page);
+test('касание: металл у каждой фигуры свой, новый удар глушит прежний, удержание гаснет', async ({ page }) => {
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
   const r = await page.evaluate(async () => {
     const { game } = (window as unknown as { ostatok: Debug }).ostatok;
-    const w = window as unknown as { heard: { notes: number[]; voice: string }[] };
-    const wait = (ms: number) => new Promise((d) => setTimeout(d, ms));
-    const { music } = game.sound;
-    const out: { kinds: number; quiet: number; loud: number; after: number }[] = [];
-    // Измеряем только голос, мимо гула.
-    const ctx = game.sound.ctx;
-    for (let v = 0; v < 4; v++) {
-      w.heard.length = 0;
-      for (const k of [0.05, 0.5, 0.95]) {
-        music.touch(v, k);
-        await wait(200);
-      }
-      const kinds = v === 2 ? w.heard.length : new Set(w.heard.map((h) => h.notes.join())).size;
-      await wait(1800);
-      const bus = (music as unknown as { bus: AudioNode[] }).bus[v];
-      const an = ctx.createAnalyser();
-      an.fftSize = 4096;
-      bus.connect(an);
-      const level = () => {
-        const d = new Float32Array(4096);
-        an.getFloatTimeDomainData(d);
-        return Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length);
-      };
-      await wait(150);
-      const quiet = level();
-      music.hold(v, 0.5);
-      await wait(1000);
-      const loud = level();
-      music.release();
-      await wait(1600);
-      out.push({ kinds, quiet, loud, after: level() });
-      bus.disconnect(an);
+    const Metal = game.sound.metal.constructor as new (c: BaseAudioContext, to: AudioNode, w: AudioBuffer) => Game['sound']['metal'];
+    const rate = 48000;
+    /** Записывает только металл. Действия привязаны ко времени записи. */
+    const take = async (time: number, acts: [number, (m: Game['sound']['metal']) => void][]) => {
+      const ctx = new OfflineAudioContext(1, time * rate, rate);
+      const white = ctx.createBuffer(1, rate * 6, rate);
+      const d = white.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const m = new Metal(ctx, ctx.destination, white);
+      for (const [t, act] of acts)
+        if (t) void ctx.suspend(t).then(() => (act(m), ctx.resume()));
+        else act(m);
+      return (await ctx.startRendering()).getChannelData(0);
+    };
+    const rms = (x: Float32Array, a: number, b: number) => {
+      let s = 0;
+      for (let i = Math.round(a * rate); i < b * rate; i++) s += x[i] * x[i];
+      return Math.sqrt(s / ((b - a) * rate));
+    };
+    const peak = (x: Float32Array) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const hz = new Set<number>();
+      const full = await take(4, [[0, (m) => { m.onStrike = (s) => hz.add(s.hz); m.strike(i, 0.5, true); }]]);
+      await take(0.1, [[0, (m) => { m.onStrike = (s) => hz.add(s.hz); [0, 0.25, 0.5, 0.7, 1].forEach((k) => m.strike(i, k, true)); }]]);
+      const dull = await take(1, [[0, (m) => m.strike(i, 0.5, false)]]);
+      const many = await take(2, Array.from({ length: 20 }, (_, n) => [n * 0.08, (m: Game['sound']['metal']) => m.strike(i, 0.5, true)] as [number, (m: Game['sound']['metal']) => void]));
+      const bow = await take(4, [[0, (m) => void m.hold(i, 0.5)], [2, (m) => m.release()]]);
+      out.push({
+        pitches: hz.size, first: rms(full, 0, 0.05), one: peak(full), many: peak(many), half: rms(full, 0.5, 0.7) / rms(full, 0, 0.2),
+        tail: rms(full, 1.4, 1.6) / rms(full, 0, 0.2), dullTail: rms(dull, 0.4, 0.6) / rms(dull, 0, 0.05), dullPeak: peak(dull),
+        bow: rms(bow, 1.5, 1.9), after: rms(bow, 3.7, 3.9),
+      });
     }
     return out;
   });
+  if (process.env.SHOW) console.log(JSON.stringify(r, (_, v) => (typeof v === 'number' ? +v.toFixed(4) : v), 1));
   for (const [i, v] of r.entries()) {
-    expect(v.kinds, NAMES[i]).toBe(3);
-    expect(v.loud, NAMES[i]).toBeGreaterThan(0.002);
-    expect(v.after, NAMES[i]).toBeLessThan(v.loud * 0.05);
+    expect(v.pitches, NAMES[i]).toBe(5);
+    expect(v.first, `${NAMES[i]}: звук начинается сразу`).toBeGreaterThan(0.003);
+    expect(v.many, `${NAMES[i]}: удары не складываются`).toBeLessThan(v.one * 1.8);
+    expect(v.dullTail, `${NAMES[i]}: бесцветная глохнет`).toBeLessThan(0.02);
+    expect(v.bow, NAMES[i]).toBeGreaterThan(0.002);
+    expect(v.after, NAMES[i]).toBeLessThan(v.bow * 0.02);
   }
+  // Характер движения: лист гудит дольше всех, полоса смолкает первой.
+  const tails = r.map((v) => v.tail);
+  expect(Math.max(...tails)).toBe(tails[1]);
+  expect(Math.min(...tails)).toBe(tails[2]);
 });
 
 async function phone(browser: Browser, iphone: boolean) {
@@ -302,12 +286,12 @@ for (const iphone of [false, true])
 
     // Мимо: рябь, фигуры стоят, датчики работают.
     await page.waitForTimeout(1500);
-    const n = (await heard(page)).notes.length;
+    const n = (await heard(page)).length;
     await finger('touchStart', [20, 600]);
     await finger('touchEnd');
     await page.waitForTimeout(100);
     expect((await state(page)).ripple).toBeLessThan(1);
-    expect((await heard(page)).notes.length).toBe(n);
+    expect((await heard(page)).length).toBe(n);
 
     // Уход со страницы посреди удержания: нота не зависает.
     await finger('touchStart', await spot(page, 0));
@@ -328,10 +312,10 @@ for (const iphone of [false, true])
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOTS}/9-touch-d-skip-${iphone ? 'iphone' : 'android'}.png` });
     const box = (await skip.boundingBox())!;
-    const dry = (await heard(page)).dry.filter((k) => k === 'knock').length;
+    const before = (await heard(page)).length;
     await finger('touchStart', [box.x + box.width / 2, box.y + box.height / 2]);
     await finger('touchEnd');
     await expect.poll(() => page.evaluate(() => (window as unknown as { ostatok: Debug }).ostatok.game.phase)).not.toBe('seek');
-    expect((await heard(page)).dry.filter((k) => k === 'knock').length).toBe(dry);
+    expect((await heard(page)).length).toBe(before);
     await browser.close();
   });

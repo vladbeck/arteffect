@@ -276,7 +276,7 @@ export class Game implements Touchable {
   private get touchable() {
     return this.scene < 6 && this.monument.reveal > 0.5 && this.monument.fold === 0 && this.black < 0.5;
   }
-  /** Деталь уже красится или окрашена: у неё есть голос. */
+  /** Деталь уже красится или окрашена: звучит в полную силу. */
   private voiced(piece: number) {
     return this.monument.parts[piece].u.fill.value > 0;
   }
@@ -291,10 +291,7 @@ export class Game implements Touchable {
     this.monument.push(hit);
     this.monument.lean(hit.piece, hit);
     this.haptics.tap(hit.piece);
-    if (this.voiced(hit.piece)) {
-      this.sound.click();
-      this.sound.music.touch(hit.piece, hit.along);
-    } else this.sound.knock();
+    this.sound.metal.strike(hit.piece, hit.along, this.voiced(hit.piece));
     return hit.piece;
   }
   under(piece: number, x: number, y: number) {
@@ -303,13 +300,13 @@ export class Game implements Touchable {
   linger(piece: number, x: number, y: number) {
     if (this.singing >= 0 || !this.voiced(piece)) return false;
     const { along } = this.monument.where(piece, x, y, this.cam, innerWidth, innerHeight);
-    if (this.sound.music.hold(piece, along)) this.singing = piece;
+    if (this.sound.metal.hold(piece, along)) this.singing = piece;
     return this.singing === piece;
   }
   lift(piece: number, held: boolean) {
     this.monument.lean(piece, null);
     if (!held) return;
-    this.sound.music.release();
+    this.sound.metal.release();
     this.singing = -1;
   }
 

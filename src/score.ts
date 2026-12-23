@@ -215,26 +215,6 @@ export const noteOfSector = (sector: number) => {
 /** Нота, которой голос отвечает на взятый цвет. */
 export const answerOf = (voice: number) => (voice === RED ? [] : [CORE[voice][0]]);
 
-
-/** Касание фигуры: место от 0 до 1 выбирает ноту или вид удара. */
-export function touchOf(voice: number, along: number, vel: number): Hit {
-  const at = (n: number) => Math.min(n - 1, Math.max(0, Math.floor(along * n)));
-  const hit: Hit = { step: 0, notes: [], len: 2, vel, bright: 1 };
-  if (voice === RED) {
-    const drum = (['low', 'snap', 'tick', 'hat'] as Drum[])[at(4)];
-    return { ...hit, drum, vel: vel * DRUM_VEL[drum] };
-  }
-  return { ...hit, notes: toneOf(voice, along) };
-}
-/** Высота, которую тянет удержанная фигура. */
-export function toneOf(voice: number, along: number): number[] {
-  const at = (n: number) => Math.min(n - 1, Math.max(0, Math.floor(along * n)));
-  if (voice === YELLOW) return [degree(at(8))];
-  if (voice === BLUE) return [degree(at(6), false, 38)];
-  if (voice === RED) return [degree(at(5), false, 74)];
-  return [[50, 57], [53, 60], [55, 62], [57, 65], [60, 67]][at(5)];
-}
-
 // ---------- струнные и последняя страница ----------
 
 export const STRINGS = 4;

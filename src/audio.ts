@@ -1,4 +1,5 @@
 import { CFG } from './config';
+import { Metal } from './metal';
 import { Music, type MusicState } from './music';
 import { clamp, lerp } from './util';
 
@@ -26,6 +27,8 @@ const WAKE = 25;
 export class Sound {
   readonly ctx: BaseAudioContext;
   readonly music: Music;
+  /** Звуки касаний: со стороны объекта, мимо голосов музыки. */
+  readonly metal: Metal;
   private n!: ReturnType<Sound['build']>;
   private readonly voices: GainNode;
   private wait = 0;
@@ -41,6 +44,7 @@ export class Sound {
     this.voices.gain.value = CFG.music.level;
     this.voices.connect(under);
     this.music = new Music(this.ctx, { dry: this.voices, room: send, place, deep: master }, this.n.white);
+    this.metal = new Metal(this.ctx, place, this.n.white);
     if (!offline) this.timer = window.setInterval(() => this.music.tick(), WAKE);
   }
 
@@ -271,10 +275,6 @@ export class Sound {
   /** Сухой щелчок: ответ на действие без задержки. */
   click() {
     this.burst(4200, 3600, 5, 0.045, 0.025);
-  }
-  /** Глухой щелчок бесцветной фигуры. */
-  knock() {
-    this.burst(520, 340, 1.4, 0.12, 0.05);
   }
   /** Задержка, о которой сообщает браузер, мс. */
   delay() {

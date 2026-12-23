@@ -1,5 +1,5 @@
 import { CFG } from './config';
-import { answerOf, BAR, barOf, BLOCK, BLUE, DAWN, degree, GREEN, noteOfSector, pageBar, RED, RISE, STRINGS, toneOf, touchOf, YELLOW, type Drum, type Form, type Hit } from './score';
+import { answerOf, BAR, barOf, BLOCK, BLUE, DAWN, degree, GREEN, noteOfSector, pageBar, RED, RISE, STRINGS, YELLOW, type Drum, type Form, type Hit } from './score';
 import { clamp } from './util';
 
 export type Stage = 'off' | 'calib' | 'signal' | 'object' | 'color' | 'under' | 'hush' | 'finale' | 'leave' | 'dawn' | 'page';
@@ -99,10 +99,6 @@ export class Music {
   private bows: Bow[] = [];
   private dawnAt = -1;
   private page = -1;
-  /** Ноты от касаний, шестнадцатая последней и та, что тянется под пальцем. */
-  private touched: Live[] = [];
-  private touchedAt = -1;
-  private held: Bow | null = null;
 
   private readonly bus: GainNode[];
   private readonly free: GainNode;
@@ -253,73 +249,6 @@ export class Music {
     this.play(voice, { step: 0, notes: answerOf(voice), drum: voice === RED ? 'snap' : undefined, len: 4, vel, bright: 1 }, step, this.timeOf(step), true);
   }
 
-  // ---------- касания ----------
-
-  /** Нота от касания: одна на шестнадцатую и не больше предела сразу. Лишние пропускаются. */
-  touch(voice: number, along: number) {
-    const step = this.soon();
-    const now = this.ctx.currentTime;
-    this.touched = this.touched.filter((l) => l.to > now);
-    if (step <= this.touchedAt || this.touched.length >= CFG.touch.maxNotes) return false;
-    this.touchedAt = step;
-    const before = this.live.length;
-    this.play(voice, touchOf(voice, along, CFG.touch.level), step, this.timeOf(step), true);
-    this.touched.push(...this.live.slice(before));
-    return this.live.length > before;
-  }
-
-  /** Тихая нота, пока палец на фигуре. */
-  hold(voice: number, along: number) {
-    this.release();
-    if (this.full) return false;
-    const c = this.ctx;
-    const step = this.soon();
-    const t = this.timeOf(step);
-    const notes = toneOf(voice, along);
-    const g = this.env(this.bus[voice]);
-    g.gain.setTargetAtTime(CFG.touch.holdLevel[voice], t, 0.14);
-    const src: AudioScheduledSourceNode[] = [];
-    const tone = (type: OscillatorType, f: number, to: AudioNode) => {
-      const o = c.createOscillator();
-      o.type = type;
-      o.frequency.value = f;
-      o.connect(to);
-      o.start(t);
-      src.push(o);
-    };
-    if (voice === RED) {
-      // Узкий поёт шумом, сжатым почти до ноты.
-      const s = c.createBufferSource();
-      s.buffer = this.white;
-      s.loop = true;
-      const b = c.createBiquadFilter();
-      b.type = 'bandpass';
-      b.Q.value = 28;
-      b.frequency.value = hz(notes[0]);
-      s.connect(b).connect(g);
-      s.start(t);
-      src.push(s);
-    } else if (voice === GREEN) for (const n of notes) for (const k of [1, 1.0022]) tone('sine', hz(n) * k, g);
-    else tone(voice === BLUE ? 'square' : 'triangle', hz(notes[0]), this.low(voice === BLUE ? 420 : 1500, 0.6, g));
-    const live: Live = { from: t, to: Infinity, src };
-    this.note(live, step, `${NAMES[voice]} held`, notes);
-    this.held = {
-      midi: notes[0] ?? 0,
-      from: t,
-      off: (at, fade) => {
-        const end = Math.max(at, t + 0.02);
-        g.gain.setTargetAtTime(0, end, fade);
-        for (const s of src) s.stop(end + fade * 8);
-        live.to = end + fade * 8;
-      },
-    };
-    return true;
-  }
-  release() {
-    this.held?.off(this.ctx.currentTime, 0.18);
-    this.held = null;
-  }
-
   // ---------- струнные ----------
 
   private strings(was: Stage, stage: Stage) {
@@ -412,7 +341,7 @@ export class Music {
     this.live = this.live.filter((l) => l.from <= now);
     this.anchor = now + 0.06;
     this.next = 0;
-    this.turnedAt = this.touchedAt = -1;
+    this.turnedAt = -1;
     if (this.strikeAt >= 0) this.strikeAt = 0;
     this.resumed = true;
   }

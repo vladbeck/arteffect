@@ -39,7 +39,7 @@ Node лежит в `~/.local/bin`. Если его нет в PATH: `export PATH=
 - `src/music.ts`: такт, голоса, стадии. `src/score.ts`: ноты. `src/record.ts`: запись WAV в `music/` (делает `npm test`).
 - `src/world/`: камера на экране, объект, память места, квадрат, фигура. `src/prize.ts`: последняя страница.
 - `src/input/`: камера, датчики, тестовый двор. `touch.ts`: касания и удержание. `phone.ts`: локальный HTTPS.
-- `src/haptics.ts`: вибрация и её выключатель.
+- `src/haptics.ts`: вибрация и её выключатель. `src/metal.ts`: звуки касаний.
 
 ## Осторожно
 

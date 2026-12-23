@@ -113,6 +113,7 @@ export class Monument {
   private readonly ray = new Ray();
   private readonly tilt = new Group();
   private readonly axis: Mesh;
+  private readonly axisFill: IUniform<number>;
   private readonly shared = {
     time: { value: 0 },
     px: { value: 2 },
@@ -126,7 +127,10 @@ export class Monument {
   constructor() {
     this.group.add(this.tilt);
     this.tilt.rotation.z = -0.36;
-    this.axis = this.make(new BoxGeometry(0.34, 41, 0.34)).mesh;
+    const axis = this.make(new BoxGeometry(0.34, 41, 0.34));
+    axis.u.color.value.setRGB(0.015, 0.015, 0.015);
+    this.axis = axis.mesh;
+    this.axisFill = axis.u.fill;
     this.tilt.add(this.axis);
 
     const plate = (pts: [number, number][], ...rest: [number, number, number, number, number]) => this.part(slab(polygon(pts)), pts, ...rest);
@@ -213,7 +217,7 @@ void main() {
   }
 
   reset() {
-    this.reveal = this.fold = 0;
+    this.reveal = this.fold = this.ink = 0;
     this.spin = 1;
     this.waiting = -1;
     this.waves = [];
@@ -230,6 +234,14 @@ void main() {
   }
   setFill(i: number, k: number) {
     this.parts[i].u.fill.value = k;
+  }
+
+  /** Ось: 0 бесцветная, 1 чёрная. */
+  get ink() {
+    return this.axisFill.value;
+  }
+  set ink(k: number) {
+    this.axisFill.value = k;
   }
 
   /** Тон бесцветных деталей подстраивается под место: всегда чуть отличается от фона. */

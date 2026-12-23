@@ -19,7 +19,7 @@ import { Planes } from './world/planes';
 import { Square } from './world/square';
 
 export const SCENES = ['вход', 'калибровка', 'сигнал', 'объект', 'цвета', 'темнота', 'квадрат', 'конец'];
-type Phase = 'seek' | 'drain' | 'return' | 'fill';
+type Phase = 'seek' | 'drain' | 'return' | 'fill' | 'axis';
 const COLORS = CFG.color.ranges.length;
 /** Такт тишины после третьего касания и начало полёта, в секундах. */
 const BAR_TIME = 240 / CFG.music.tempo;
@@ -231,6 +231,7 @@ export class Game implements Touchable {
       this.step = COLORS;
       this.monument.spin = 0;
     }
+    this.monument.ink = n >= 5 ? 1 : 0;
     if (n === 6 && !this.darkDone) this.finishDark();
     if (n !== 5) this.vision.target = -1;
     this.backdrop.u.drain.value = 0;
@@ -512,16 +513,24 @@ export class Game implements Touchable {
         this.phaseT = 0;
         this.sound.fill();
       }
-    } else {
+    } else if (this.phase === 'fill') {
       const k = this.phaseT / c.fillTime;
       this.monument.setFill(i, smoothstep(k, 0, 1));
       this.monument.spin = lerp(SPIN[i], SPIN[i + 1], clamp(k, 0, 1));
       if (k >= 1.35) {
-        this.step = i + 1;
         if (i === COLORS - 1) {
-          this.humMute = 1.2;
-          this.go(5);
+          this.phase = 'axis';
+          this.phaseT = 0;
+          this.monument.waiting = -1;
+          this.sound.fill();
         } else this.beginColor(i + 1);
+      }
+    } else {
+      const k = this.phaseT / c.axisTime;
+      this.monument.ink = smoothstep(k, 0, 1);
+      if (k >= 1.35) {
+        this.humMute = 1.2;
+        this.go(5);
       }
     }
   }
@@ -668,6 +677,7 @@ export class Game implements Touchable {
   /** Что сейчас должна играть музыка. */
   private music(counting: boolean): MusicState {
     const { scene, phase } = this;
+    const painted = phase === 'fill' || phase === 'axis';
     let stage: Stage = 'off';
     if (scene === 1) stage = 'calib';
     else if (scene === 2) stage = 'signal';
@@ -679,8 +689,8 @@ export class Game implements Touchable {
     return {
       stage,
       // Голос вступает, когда деталь начинает краситься.
-      colors: scene === 4 ? this.step + (phase === 'fill' ? 1 : 0) : 4,
-      seek: scene === 4 && phase !== 'fill' ? this.step : -1,
+      colors: scene === 4 ? this.step + (painted ? 1 : 0) : 4,
+      seek: scene === 4 && !painted ? this.step : -1,
       fill: phase === 'seek' ? this.hold : 1,
       still: this.orient.speed < CFG.signal.stillSpeed,
       jerk: this.orient.speed > CFG.signal.meltSpeed,

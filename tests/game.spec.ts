@@ -107,6 +107,7 @@ test('игра проходится от входа до финала', async ({
   // Темнота
   await until(page, 'g.scene === 5');
   expect(await page.evaluate(() => window.ostatok.game.monument.parts.every((p) => p.u.fill.value === 1))).toBe(true);
+  expect(await page.evaluate(() => window.ostatok.game.monument.ink)).toBe(1);
   await page.waitForTimeout(3500);
   await shot(page, '5-dark-before');
   await page.keyboard.down('c');
@@ -158,6 +159,29 @@ test('игра проходится от входа до финала', async ({
   await page.getByRole('button', { name: 'Повторить' }).click();
   await until(page, 'g.scene === 1 && g.gaze.seen.length <= 1');
   expect(errors).toEqual([]);
+});
+
+test('после четвёртого цвета ось чернеет, и только потом говорят про ключ', async ({ page }) => {
+  await begin(page);
+  await page.evaluate(() => {
+    const g = window.ostatok.game as unknown as { go(n: number, s: number): void; yaw: number; take(c: number[]): void; monument: Game['monument'] };
+    g.go(4, 3);
+    [[0.87, 0.68, 0.13], [0.14, 0.31, 0.66], [0.76, 0.16, 0.12]].forEach((c, i) => (g.monument.paint(i, c as [number, number, number]), g.monument.setFill(i, 1)));
+    window.ostatok.orientation.lookAt(g.yaw, 8);
+    g.take([0.16, 0.47, 0.25]);
+  });
+  await until(page, "g.phase === 'fill'");
+  expect(await page.evaluate(() => window.ostatok.game.monument.ink)).toBe(0);
+  await until(page, "g.phase === 'axis'", 15_000);
+  await until(page, 'g.monument.ink > 0.45');
+  await shot(page, '4-axis-a-half');
+  await expect(page.locator('#journal')).not.toContainText('Остался последний ключ');
+  await until(page, 'g.monument.ink === 1');
+  await shot(page, '4-axis-b-black');
+  await until(page, 'g.scene === 5');
+  await expect(page.locator('#journal')).toContainText('Остался последний ключ', { timeout: 10_000 });
+  await page.evaluate(() => window.ostatok.game.go(4, 0));
+  expect(await page.evaluate(() => window.ostatok.game.monument.ink)).toBe(0);
 });
 
 test('подсказки, «Пропустить» и почти неподвижная калибровка', async ({ page }) => {

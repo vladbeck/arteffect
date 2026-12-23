@@ -1,5 +1,6 @@
-import { Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+import { Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
 import type { Eye } from '../input/camera';
+import { CFG } from '../config';
 import { visibleRect } from '../util';
 import { FULLSCREEN_VERT, NOISE } from './glsl';
 
@@ -23,7 +24,11 @@ export class Backdrop {
     hue: { value: new Vector2(0, 1) },
     cool: { value: 0 },
     grit: { value: 0 },
+    /** Рябь от касаний: место (как у spot) и возраст 0..1. */
+    taps: { value: [0, 1, 2].map(() => new Vector3(0, 0, 1)) },
+    force: { value: CFG.touch.ripple.force },
   };
+  private turn = 0;
 
   constructor() {
     const mat = new ShaderMaterial({
@@ -37,6 +42,8 @@ varying vec2 vUv;
 uniform sampler2D map;
 uniform vec4 crop;
 uniform vec2 spot, hue, drainDir;
+uniform vec3 taps[3];
+uniform float force;
 uniform float aspect, time, px, spotSize, haze, drain, drainPull, cool, grit;
 ${NOISE}
 vec3 eye(vec2 p) { return texture2D(map, crop.xy + clamp(p, 0.001, 0.999) * crop.zw).rgb; }
@@ -57,6 +64,14 @@ void main() {
     float m = haze * exp(-dot(d, d) * 1.6);
     vec2 n = vec2(fbm(p * 9.0 + vec2(0.0, -time * 0.35)), fbm(p * 9.0 + vec2(31.0, -time * 0.3))) - 0.5;
     uv += n * m * 0.045 / vec2(aspect, 1.0);
+  }
+  for (int i = 0; i < 3; i++) {
+    float age = taps[i].z;
+    if (age >= 1.0) continue;
+    vec2 d = p - taps[i].xy;
+    float len = length(d);
+    float w = (len - age * 0.3) / 0.045;
+    uv += d / max(len, 0.001) * sin(w * 2.2) * exp(-w * w) * (1.0 - age) * (1.0 - age) * force / vec2(aspect, 1.0);
   }
   vec3 c = eye(uv);
   if (drain > 0.001) {
@@ -88,6 +103,14 @@ void main() {
     this.mesh = new Mesh(new PlaneGeometry(2, 2), mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 0;
+  }
+
+  /** Рябь в точке экрана (доли ширины и высоты). */
+  ripple(x: number, y: number) {
+    this.u.taps.value[this.turn++ % 3].set((x - 0.5) * this.u.aspect.value, 0.5 - y, 0.04);
+  }
+  age(dt: number) {
+    for (const t of this.u.taps.value) t.z = Math.min(1, t.z + dt / CFG.touch.ripple.time);
   }
 
   fit(eye: Eye, aspect: number) {

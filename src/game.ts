@@ -2,9 +2,11 @@ import { PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer }
 import type { Sound, SoundState } from './audio';
 import { CFG } from './config';
 import { Hud } from './hud';
+import { Haptics } from './haptics';
 import type { MusicState, Stage } from './music';
 import type { Eye } from './input/camera';
 import type { Orientation } from './input/orientation';
+import { Touch, type Touchable } from './input/touch';
 import { Prize } from './prize';
 import { TEXT } from './texts';
 import { clamp, degToRad, dirFrom, ease, forwardOf, lerp, radToDeg, smoothstep, wrapDeg, yawOf } from './util';
@@ -20,7 +22,7 @@ const COLORS = CFG.color.ranges.length;
 /** Скорость вращения до первого цвета и после каждого следующего. */
 const SPIN = [1, 0.7, 0.45, 0.22, 0];
 
-export class Game {
+export class Game implements Touchable {
   scene = 0;
   /** Время в текущей сцене. */
   t = 0;
@@ -39,6 +41,7 @@ export class Game {
   readonly monument = new Monument();
   readonly square = new Square();
   readonly figure = new Figure();
+  readonly haptics = new Haptics(COLORS);
   /** Вызывается при переходе между сценами. */
   onScene = (_n: number) => {};
 
@@ -67,6 +70,9 @@ export class Game {
   private popped = false;
   private prized = false;
   private readonly prize = new Prize();
+  private readonly touch: Touch;
+  /** Чья нота тянется под пальцем: -1 ничья. */
+  private singing = -1;
   private lost = 0;
   private slow = 0;
   private ratio: number;
@@ -85,6 +91,7 @@ export class Game {
     this.gl = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.ratio = Math.min(devicePixelRatio, CFG.maxPixelRatio);
     this.world.add(this.backdrop.mesh, this.monument.group, this.memory.group, this.square.group, this.figure.group);
+    this.touch = new Touch(this, canvas, orient.byMouse);
     this.hud.onTick = () => this.sound.tick();
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -263,6 +270,56 @@ export class Game {
     this.memory.build(dirFrom(this.spot.yaw, this.spot.elevation, this.tmp));
   }
 
+  // ---------- касание ----------
+
+  /** Фигуры отвечают, пока объект виден и цел. */
+  private get touchable() {
+    return this.scene < 6 && this.monument.reveal > 0.5 && this.monument.fold === 0 && this.black < 0.5;
+  }
+  /** Деталь уже красится или окрашена: у неё есть голос. */
+  private voiced(piece: number) {
+    return this.monument.parts[piece].u.fill.value > 0;
+  }
+
+  press(x: number, y: number) {
+    if (this.prized || this.black >= 0.5) return -1;
+    const hit = this.touchable ? this.monument.hit(x, y, this.cam, innerWidth, innerHeight) : null;
+    if (!hit) {
+      this.backdrop.ripple(x / innerWidth, y / innerHeight);
+      return -1;
+    }
+    this.monument.push(hit);
+    this.monument.lean(hit.piece, hit);
+    this.haptics.tap(hit.piece);
+    if (this.voiced(hit.piece)) {
+      this.sound.click();
+      this.sound.music.touch(hit.piece, hit.along);
+    } else this.sound.knock();
+    return hit.piece;
+  }
+  under(piece: number, x: number, y: number) {
+    return this.touchable && this.monument.covers(piece, x, y, this.cam, innerWidth, innerHeight, CFG.touch.stray);
+  }
+  linger(piece: number, x: number, y: number) {
+    if (this.singing >= 0 || !this.voiced(piece)) return false;
+    const { along } = this.monument.where(piece, x, y, this.cam, innerWidth, innerHeight);
+    if (this.sound.music.hold(piece, along)) this.singing = piece;
+    return this.singing === piece;
+  }
+  lift(piece: number, held: boolean) {
+    this.monument.lean(piece, null);
+    if (!held) return;
+    this.sound.music.release();
+    this.singing = -1;
+  }
+
+  /** Переключатели вибрации идут за фигурами. Под пальцем стоят на месте. */
+  private followPads() {
+    if (!this.haptics.follows || this.touch.active) return;
+    for (let i = 0; i < COLORS; i++)
+      this.haptics.place(i, this.touchable ? this.monument.area(i, this.cam, innerWidth, innerHeight) : null);
+  }
+
   // ---------- каждый кадр ----------
 
   private frame(dt: number) {
@@ -300,7 +357,9 @@ export class Game {
     if (Math.abs(this.black - blackTo) < 0.004) this.black = blackTo;
     this.hud.black(this.black);
 
+    this.touch.update();
     this.draw(dt);
+    this.followPads();
     this.listen(dt);
     this.hud.update(dt);
   }
@@ -503,6 +562,7 @@ export class Game {
     const u = this.backdrop.u;
     const target = this.scene === 7 || this.scene < 4 ? 0 : Math.min(this.step, COLORS) / COLORS;
     this.world01 += (target - this.world01) * ease(dt, 1.6);
+    this.backdrop.age(dt);
     u.time.value = this.time;
     u.px.value = this.ratio;
     u.cool.value = this.world01 * 0.6;

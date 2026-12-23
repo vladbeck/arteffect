@@ -53,6 +53,7 @@ export function mountDebug(game: Game) {
   ['ж', 'с', 'к', 'з'].forEach((name, v) =>
     button(`♪${name}`, (b) => b.classList.toggle('on', !music.solo.delete(v) && !!music.solo.add(v)), voices),
   );
+  button('вибрация', (b) => b.classList.toggle('on', (game.haptics.on = !game.haptics.on)), voices).classList.toggle('on', game.haptics.on);
   const stages = row();
   const list: [string, Partial<MusicState> | null][] = [
     ['авто', null],
@@ -84,8 +85,9 @@ export function mountDebug(game: Game) {
     if (o && o.seek >= 0) o.fill = Math.max(0, Math.sin(performance.now() / 1600));
     if (o && o.reveal > 0) o.reveal = Math.max(0.01, Math.sin(performance.now() / 2500));
     if (o?.stage === 'under') o.slide = (performance.now() / 6000) % 1;
+    const { base, out } = game.sound.delay();
     const { peak, squeeze } = game.sound.output();
-    meter.textContent = `звук: ${music.stage}\nпик ${db(peak)} дБ, сжатие ${squeeze.toFixed(1)} дБ\nперегрузок: ${game.sound.overloads}`;
+    meter.textContent = `звук: ${music.stage}\nпик ${db(peak)} дБ, сжатие ${squeeze.toFixed(1)} дБ\nперегрузок: ${game.sound.overloads}\nзадержка ${base.toFixed(0)} + ${out.toFixed(0)} мс`;
     meter.classList.toggle('over', peak >= 0.98);
   }, 100);
   document.body.append(box);

@@ -1,6 +1,6 @@
 import {
   BoxGeometry, Color, ExtrudeGeometry, Group, Mesh, ShaderMaterial, Shape, Vector3,
-  type BufferGeometry, type IUniform,
+  Ray, type BufferGeometry, type Camera, type IUniform,
 } from 'three';
 import { CFG } from '../config';
 import { clamp, dirFrom, ease, lerp, smoothstep } from '../util';
@@ -10,14 +10,80 @@ type U = Record<string, IUniform>;
 
 interface Part {
   mesh: Mesh;
-  u: { color: IUniform<Color>; fill: IUniform<number>; glow: IUniform<number> };
+  u: { color: IUniform<Color>; fill: IUniform<number>; glow: IUniform<number>; dim: IUniform<number> };
   y: number;
   radius: number;
   phase: number;
   roll: number;
   depth: number;
   out: number;
+  /** Очертание в плоскости детали. */
+  shape: Vector3[];
+  /** Размах от центра: по нему считаем, где коснулись. */
+  half: number;
+  /** Отклонение от касания: назад, вокруг X, вокруг Y. И скорости. */
+  bend: [number, number, number];
+  speed: [number, number, number];
+  /** Куда пружина тянет, пока палец на детали. */
+  rest: [number, number, number];
+  shake: number;
+  dark: number;
 }
+
+export type Point = [number, number];
+export interface Hit {
+  piece: number;
+  /** Где коснулись: от -1 до 1 вправо и вверх. */
+  x: number;
+  y: number;
+  /** То же вдоль самой детали, 0..1: выбирает ноту. */
+  along: number;
+}
+
+/** Во сколько раз начальная скорость пружины больше её размаха. */
+const kickOf = (rate: number, damp: number) => {
+  if (Math.abs(damp - 1) < 0.01) return rate * Math.E;
+  const r = Math.sqrt(Math.abs(damp * damp - 1));
+  return rate * Math.exp((damp / r) * (damp < 1 ? Math.acos(damp) : Math.acosh(damp)));
+};
+const inside = (poly: Point[], x: number, y: number) => {
+  let odd = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[i];
+    const [bx, by] = poly[j];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
+  }
+  return odd;
+};
+/** Расширяет выпуклое очертание во все стороны. */
+const grow = (poly: Point[], pad: number): Point[] => {
+  if (pad <= 0) return poly;
+  const n = poly.length;
+  const area = poly.reduce((s, [x, y], i) => s + x * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * y, 0);
+  const normal = (i: number): Point => {
+    const [ax, ay] = poly[i % n];
+    const [bx, by] = poly[(i + 1) % n];
+    const l = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(area || 1);
+    return [(by - ay) / l, (ax - bx) / l];
+  };
+  return poly.map(([x, y], i) => {
+    const a = normal(i + n - 1);
+    const b = normal(i);
+    // На острых углах не даём вершине улететь далеко.
+    const k = pad / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [x + (a[0] + b[0]) * k, y + (a[1] + b[1]) * k];
+  });
+};
+/** Наименьшая ширина выпуклого очертания. */
+const thickness = (poly: Point[]) => {
+  let least = Infinity;
+  poly.forEach(([ax, ay], i) => {
+    const [bx, by] = poly[(i + 1) % poly.length];
+    const l = Math.hypot(bx - ax, by - ay);
+    if (l > 0.5) least = Math.min(least, Math.max(...poly.map(([x, y]) => Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / l)));
+  });
+  return least;
+};
 
 const polygon = (pts: [number, number][]) => {
   const s = new Shape();
@@ -42,6 +108,9 @@ export class Monument {
   fold = 0;
 
   private angle = 0.6;
+  private waves: { wait: number; piece: number; x: number; y: number }[] = [];
+  private readonly v = new Vector3();
+  private readonly ray = new Ray();
   private readonly tilt = new Group();
   private readonly axis: Mesh;
   private readonly shared = {
@@ -60,13 +129,15 @@ export class Monument {
     this.axis = this.make(new BoxGeometry(0.34, 41, 0.34)).mesh;
     this.tilt.add(this.axis);
 
-    this.part(slab(polygon([[-6.6, -4.6], [6.9, -3.3], [-1.6, 7.6]])), 8.6, 1.7, 0.4, 0.1, -0.6);
-    this.part(slab(polygon([[-7.6, -2.9], [7.6, -2.9], [7.6, 2.9], [-7.6, 2.9]])), -0.4, 1.5, 2.6, 0.5, 0.9);
-    this.part(slab(polygon([[-1.05, -7.6], [1.05, -7.6], [1.05, 7.6], [-1.05, 7.6]])), -5.6, 4.4, 4.4, 0.72, 2.4);
+    const plate = (pts: [number, number][], ...rest: [number, number, number, number, number]) => this.part(slab(polygon(pts)), pts, ...rest);
+    plate([[-6.6, -4.6], [6.9, -3.3], [-1.6, 7.6]], 8.6, 1.7, 0.4, 0.1, -0.6);
+    plate([[-7.6, -2.9], [7.6, -2.9], [7.6, 2.9], [-7.6, 2.9]], -0.4, 1.5, 2.6, 0.5, 0.9);
+    plate([[-1.05, -7.6], [1.05, -7.6], [1.05, 7.6], [-1.05, 7.6]], -5.6, 4.4, 4.4, 0.72, 2.4);
     const half = new Shape();
     half.absarc(0, 0, 5.1, 0, Math.PI, false);
     half.closePath();
-    this.part(slab(half), -13.2, 1.3, 5.6, 0.62, -1.2);
+    const arc = Array.from({ length: 13 }, (_, i): Point => [5.1 * Math.cos((i * Math.PI) / 12), 5.1 * Math.sin((i * Math.PI) / 12)]);
+    this.part(slab(half), arc, -13.2, 1.3, 5.6, 0.62, -1.2);
   }
 
   private make(geo: BufferGeometry, shade = 0) {
@@ -74,6 +145,7 @@ export class Monument {
       color: { value: new Color(1, 1, 1) },
       fill: { value: 0 },
       glow: { value: 0 },
+      dim: { value: 0 },
     };
     geo.computeBoundingBox();
     const b = geo.boundingBox!;
@@ -95,7 +167,7 @@ precision highp float;
 varying vec3 vP, vN;
 varying float vH;
 uniform vec3 color, base, haze;
-uniform float shade, fill, glow, reveal, time, px, low, high, grit, fold;
+uniform float shade, fill, glow, dim, reveal, time, px, low, high, grit, fold;
 ${NOISE}
 void main() {
   float tooth = noise(vP.xy * vec2(1.1, 16.0)) * 0.6 + fbm(vP.xy * 2.6) * 0.8;
@@ -107,6 +179,7 @@ void main() {
   float wet = 1.0 - smoothstep(fill * 1.5 - 0.27, fill * 1.5 - 0.2, edge);
   vec3 c = mix(bare, paint, wet) * lit;
   c *= 1.0 + glow * 0.1;
+  c *= 1.0 - dim;
   float air = 0.14 + 0.24 * (1.0 - smoothstep(-6.0, 26.0, vH));
   c = mix(c, haze, air * (1.0 - 0.45 * wet));
   c = mix(c, vec3(0.015), fold);
@@ -122,11 +195,16 @@ void main() {
     return { mesh, u };
   }
 
-  private part(geo: BufferGeometry, y: number, radius: number, phase: number, roll: number, depth: number) {
+  private part(geo: BufferGeometry, pts: Point[], y: number, radius: number, phase: number, roll: number, depth: number) {
     // Каждая деталь чуть другого серого, иначе они сливаются.
     const { mesh, u } = this.make(geo, [0.02, -0.09, 0.13, -0.17][this.parts.length]);
     this.tilt.add(mesh);
-    this.parts.push({ mesh, u, y, radius, phase, roll, depth, out: 0 });
+    this.parts.push({
+      mesh, u, y, radius, phase, roll, depth, out: 0,
+      shape: pts.map(([a, b]) => new Vector3(a, b, 0)),
+      half: Math.max(...pts.map(([a, b]) => Math.hypot(a, b))),
+      bend: [0, 0, 0], speed: [0, 0, 0], rest: [0, 0, 0], shake: 0, dark: 0,
+    });
   }
 
   place(yaw: number, elevation: number) {
@@ -138,7 +216,13 @@ void main() {
     this.reveal = this.fold = 0;
     this.spin = 1;
     this.waiting = -1;
-    for (const p of this.parts) p.u.fill.value = p.out = 0;
+    this.waves = [];
+    for (const p of this.parts) {
+      p.u.fill.value = p.out = p.shake = p.dark = 0;
+      p.bend = [0, 0, 0];
+      p.speed = [0, 0, 0];
+      p.rest = [0, 0, 0];
+    }
   }
 
   paint(i: number, rgb: [number, number, number]) {
@@ -162,6 +246,111 @@ void main() {
     return this.parts[i].mesh.getWorldPosition(out);
   }
 
+  // ---------- касание ----------
+
+  /** Очертание детали на экране, не уже минимума. null: её не видно. */
+  area(i: number, cam: Camera, w: number, h: number, pad = 0): Point[] | null {
+    const p = this.parts[i];
+    const out: Point[] = [];
+    for (const s of p.shape) {
+      const v = this.v.copy(s).applyMatrix4(p.mesh.matrixWorld).project(cam);
+      if (v.z > 1) return null;
+      out.push([(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]);
+    }
+    return grow(out, Math.max(0, (CFG.touch.minSize - thickness(out)) / 2) + pad);
+  }
+  covers(i: number, x: number, y: number, cam: Camera, w: number, h: number, pad = 0) {
+    const a = this.area(i, cam, w, h, pad);
+    return !!a && inside(a, x, y);
+  }
+
+  /** Какая деталь под пальцем. Из нескольких берём ближнюю. */
+  hit(x: number, y: number, cam: Camera, w: number, h: number): Hit | null {
+    let best = -1;
+    let near = Infinity;
+    this.parts.forEach((p, i) => {
+      if (!this.covers(i, x, y, cam, w, h)) return;
+      const far = this.v.setFromMatrixPosition(p.mesh.matrixWorld).distanceTo(this.ray.origin.setFromMatrixPosition(cam.matrixWorld));
+      if (far < near) [best, near] = [i, far];
+    });
+    return best < 0 ? null : this.where(best, x, y, cam, w, h);
+  }
+
+  /** Место касания на детали. */
+  where(piece: number, x: number, y: number, cam: Camera, w: number, h: number): Hit {
+    const p = this.parts[piece];
+    const { ray, v } = this;
+    ray.origin.setFromMatrixPosition(cam.matrixWorld);
+    ray.direction.set((x / w) * 2 - 1, 1 - (y / h) * 2, 0.5).unproject(cam).sub(ray.origin).normalize();
+    ray.applyMatrix4(p.mesh.matrixWorld.clone().invert());
+    ray.at(Math.abs(ray.direction.z) > 1e-4 ? -ray.origin.z / ray.direction.z : 0, v);
+    const xs = p.shape.map((s) => s.x);
+    const ys = p.shape.map((s) => s.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const lx = clamp(v.x, x0, x1);
+    const ly = clamp(v.y, y0, y1);
+    // Треугольник и узкий прямоугольник играют снизу вверх, остальные слева направо.
+    const along = piece % 2 ? (lx - x0) / (x1 - x0) : (ly - y0) / (y1 - y0);
+    const c = Math.cos(p.roll);
+    const s = Math.sin(p.roll);
+    return { piece, x: (lx * c - ly * s) / p.half, y: (lx * s + ly * c) / p.half, along };
+  }
+
+  /** Толчок: деталь уходит от пальца, к соседям идёт волна. */
+  push(hit: Hit) {
+    this.kick(hit.piece, hit.x, hit.y, 1);
+    const from = this.parts[hit.piece].mesh.position;
+    this.parts.forEach((p, i) => {
+      if (i === hit.piece) return;
+      const d = p.mesh.position.distanceTo(from);
+      const dx = (p.mesh.position.x - from.x) / d;
+      const dy = (p.mesh.position.y - from.y) / d;
+      // Волна приходит с края, обращённого к соседу.
+      this.waves.push({ wait: d / CFG.touch.waveSpeed, piece: i, x: -dx, y: -dy });
+    });
+  }
+  /** Палец остаётся на детали: она стоит отодвинутой. null: отпустили. */
+  lean(piece: number, hit: Hit | null) {
+    const c = CFG.touch.pieces[piece];
+    const k = CFG.touch.lean;
+    this.parts[piece].rest = hit ? [c.push * k, -hit.y * c.turn * k, hit.x * c.turn * k] : [0, 0, 0];
+  }
+
+  private kick(i: number, x: number, y: number, force: number) {
+    const p = this.parts[i];
+    const c = CFG.touch.pieces[i];
+    const v = kickOf(c.rate, c.damp) * force;
+    const to = [c.push * v, -y * c.turn * v, x * c.turn * v];
+    const reach = [c.push, c.turn, c.turn];
+    to.forEach((s, k) => {
+      // Чем дальше деталь уже отошла, тем слабее толчок: сколько ни стучи, она не уйдёт из-под пальца.
+      const room = clamp(1 - (Math.sign(s) * p.bend[k]) / (reach[k] * 1.2), 0.1, 1);
+      // Слабая волна не гасит сильный толчок.
+      p.speed[k] = force < 1 ? p.speed[k] + s * room : s * room;
+    });
+    p.shake = Math.max(p.shake, c.shake * force);
+    p.dark = Math.max(p.dark, force);
+  }
+
+  private settle(dt: number) {
+    for (const w of this.waves) if ((w.wait -= dt) <= 0) this.kick(w.piece, w.x, w.y, CFG.touch.wave);
+    this.waves = this.waves.filter((w) => w.wait > 0);
+    // Мелкие шаги: пружина не взрывается при просадке кадров.
+    const n = Math.max(1, Math.ceil(dt / 0.008));
+    const h = dt / n;
+    this.parts.forEach((p, i) => {
+      const { rate, damp } = CFG.touch.pieces[i];
+      for (let s = 0; s < n; s++)
+        for (let k = 0; k < 3; k++) {
+          p.speed[k] += (rate * rate * (p.rest[k] - p.bend[k]) - 2 * damp * rate * p.speed[k]) * h;
+          p.bend[k] += p.speed[k] * h;
+        }
+      const floor = p.rest[0] > 0 ? CFG.touch.lean : 0;
+      p.shake *= Math.exp(-dt / 0.28);
+      p.dark = Math.max(floor, p.dark * Math.exp(-dt / 0.9));
+    });
+  }
+
   update(dt: number, time: number, px: number, noise: number) {
     const s = this.shared;
     s.time.value = time;
@@ -171,6 +360,7 @@ void main() {
     s.fold.value = smoothstep(this.fold, 0, 0.6);
     this.group.visible = this.reveal > 0.002 && this.fold < 0.999;
     this.angle += dt * 0.17 * this.spin;
+    this.settle(dt);
 
     const gather = smoothstep(this.fold, 0, 1);
     this.axis.scale.y = Math.max(0.001, 1 - gather);
@@ -187,6 +377,14 @@ void main() {
       // Пластины качаются вокруг оси, но не встают к зрителю ребром.
       p.mesh.rotation.set(0.1 * Math.sin(a * 0.7), 0.72 * Math.sin(a), p.roll * (1 - gather) + 0.36 * gather);
       p.mesh.scale.setScalar(lerp(1, 0.45, gather));
+      // Касание: поверх обычного хода, при складывании в квадрат сходит на нет.
+      const free = 1 - gather;
+      const m = p.mesh;
+      m.position.z -= p.bend[0] * free;
+      m.rotation.x += p.bend[1] * free;
+      m.rotation.y += (p.bend[2] + p.shake * Math.sin(time * 71)) * free;
+      m.rotation.z += p.shake * Math.sin(time * 83) * free;
+      p.u.dim.value = p.dark * CFG.touch.pieces[i].dim * free;
       p.u.glow.value = p.out * (0.6 + 0.4 * Math.sin(time * 1.7));
     });
   }

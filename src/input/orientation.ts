@@ -17,6 +17,10 @@ export class Orientation {
   private primed = false;
   private euler = new Euler();
   private turn = new Quaternion();
+  /** Взгляд поворачивает мышь, а не датчики. */
+  get byMouse() {
+    return this.mouse !== null;
+  }
   private mouse: { yaw: number; pitch: number } | null = null;
 
   /** Вызывать прямо в обработчике нажатия: iOS требует жест. */
@@ -39,10 +43,16 @@ export class Orientation {
   useMouse(el: HTMLElement) {
     if (this.mouse) return;
     this.mouse = { yaw: 0, pitch: 0 };
+    let from: { x: number; y: number } | null = null;
     let drag = false;
-    el.addEventListener('pointerdown', () => (drag = true));
-    window.addEventListener('pointerup', () => (drag = false));
+    el.addEventListener('pointerdown', (e) => (from = { x: e.clientX, y: e.clientY }));
+    window.addEventListener('pointerup', () => {
+      from = null;
+      drag = false;
+    });
     window.addEventListener('pointermove', (e) => {
+      // Маленький сдвиг: это ещё касание, а не поворот.
+      if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > CFG.touch.slop) drag = true;
       if (drag) this.lookBy(-e.movementX * 0.14, e.movementY * 0.14);
     });
   }

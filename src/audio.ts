@@ -52,7 +52,7 @@ export class Sound {
     } catch {
       /* старый Safari */
     }
-    const ctx = new AudioContext({ latencyHint: 'playback' });
+    const ctx = new AudioContext({ latencyHint: CFG.audioLatency });
     void ctx.resume();
     const wake = () => {
       if (document.visibilityState === 'visible') void ctx.resume();
@@ -271,6 +271,15 @@ export class Sound {
   /** Сухой щелчок: ответ на действие без задержки. */
   click() {
     this.burst(4200, 3600, 5, 0.045, 0.025);
+  }
+  /** Глухой щелчок бесцветной фигуры. */
+  knock() {
+    this.burst(520, 340, 1.4, 0.12, 0.05);
+  }
+  /** Задержка, о которой сообщает браузер, мс. */
+  delay() {
+    const c = this.ctx as AudioContext;
+    return { base: (c.baseLatency ?? 0) * 1000, out: (c.outputLatency ?? 0) * 1000 };
   }
   drain(pan: number) {
     this.burst(2600, 160, 2.5, 0.34, 2.8, pan);

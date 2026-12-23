@@ -12,6 +12,8 @@ const params = new URLSearchParams(location.search);
 const debug = params.get('debug') === '1';
 /** Компьютер без сенсорного экрана: мышь и нарисованный двор. */
 const desktop = params.get('test') === '1' || (navigator.maxTouchPoints === 0 && matchMedia('(pointer: fine)').matches);
+/** Телефон, который в беззвучном режиме может заглушить игру. */
+const silentRisk = !desktop && !('audioSession' in navigator);
 
 const entry = document.getElementById('entry')!;
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -30,7 +32,7 @@ function drawEntry(fault?: keyof typeof TEXT.errors) {
   axis.setAttribute('aria-hidden', 'true');
   const text = fault
     ? [el('p', 'fault', TEXT.errors[fault])]
-    : TEXT.entry.map((t) => el('p', '', t));
+    : [...TEXT.entry, ...(silentRisk ? [TEXT.soundOn] : [])].map((t) => el('p', '', t));
   const start = el('button', 'line start', fault ? TEXT.errors.retry : TEXT.start) as HTMLButtonElement;
   start.addEventListener('click', () => {
     if (fault) location.reload();
@@ -48,7 +50,7 @@ async function begin(button: HTMLButtonElement) {
   button.textContent = TEXT.starting;
 
   const fail = (reason: keyof typeof TEXT.errors) => {
-    void sound.ctx.close();
+    sound.close();
     drawEntry(reason);
   };
 
@@ -79,7 +81,7 @@ async function begin(button: HTMLButtonElement) {
   entry.classList.add('gone');
   setTimeout(() => (entry.hidden = true), 1500);
   if (debug) mountDebug(game);
-  if (debug || desktop) Object.assign(window, { ostatok: { game, orientation, eye } });
+  if (debug || desktop) Object.assign(window, { ostatok: { game, orientation, eye, record: () => import('./record'), score: () => import('./score') } });
 }
 
 /** Экран не должен гаснуть, пока игрок просто смотрит. */

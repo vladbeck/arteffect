@@ -1,5 +1,6 @@
 import { CFG } from './config';
 import { SCENES, type Game } from './game';
+import { SILENT, type MusicState } from './music';
 
 /** Отладочная панель: ?debug=1 */
 export function mountDebug(game: Game) {
@@ -26,18 +27,63 @@ export function mountDebug(game: Game) {
   slider('доля цвета', 0.1, 0.8, 0.01, () => CFG.color.minFraction, (v) => (CFG.color.minFraction = v));
   slider('темнота: яркость', 0.02, 0.3, 0.005, () => CFG.dark.luma, (v) => (CFG.dark.luma = v));
   slider('темнота: детали', 0.001, 0.03, 0.001, () => CFG.dark.detail, (v) => (CFG.dark.detail = v));
-  const jump = document.createElement('div');
-  jump.className = 'jump';
-  const button = (text: string, fn: () => void) => {
+  const row = () => {
+    const d = document.createElement('div');
+    d.className = 'jump';
+    box.append(d);
+    return d;
+  };
+  const button = (text: string, fn: (b: HTMLButtonElement) => void, to = jump) => {
     const b = document.createElement('button');
     b.textContent = text;
-    b.addEventListener('click', fn);
-    jump.append(b);
+    b.addEventListener('click', () => fn(b));
+    to.append(b);
+    return b;
   };
+  const jump = row();
   for (const n of [1, 2, 3]) button(String(n), () => game.go(n));
   ['4ж', '4с', '4к', '4з'].forEach((t, i) => button(t, () => game.go(4, i)));
   for (const n of [5, 6, 7]) button(String(n), () => game.go(n));
-  box.append(jump);
+
+  // Звук: выход, голоса по одному, стадии без перехода по сценам.
+  const music = game.sound.music;
+  const meter = document.createElement('pre');
+  box.append(meter);
+  const voices = row();
+  ['ж', 'с', 'к', 'з'].forEach((name, v) =>
+    button(`♪${name}`, (b) => b.classList.toggle('on', !music.solo.delete(v) && !!music.solo.add(v)), voices),
+  );
+  const stages = row();
+  const list: [string, Partial<MusicState> | null][] = [
+    ['авто', null],
+    ['калибр', { stage: 'calib' }],
+    ['сигнал', { stage: 'signal', still: true }],
+    ['рывок', { stage: 'signal', jerk: true }],
+    ['объект', { stage: 'object' }],
+    ...[0, 1, 2, 3].map((i): [string, Partial<MusicState>] => [`кольцо ${i + 1}`, { stage: 'color', colors: i, seek: i }]),
+    ...[1, 2, 3, 4].map((i): [string, Partial<MusicState>] => [`цвет ${i}`, { stage: 'color', colors: i }]),
+    ['темно', { stage: 'under' }],
+    ['тишина', { stage: 'hush' }],
+    ['финал', { stage: 'finale' }],
+    ['уход', { stage: 'leave' }],
+  ];
+  const marks = list.map(([name, s]) =>
+    button(name, (b) => {
+      music.override = s && { ...SILENT, ...s };
+      marks.forEach((m) => m.classList.toggle('on', m === b));
+    }, stages),
+  );
+  marks[0].classList.add('on');
+  const db = (v: number) => (20 * Math.log10(Math.max(v, 1e-5))).toFixed(1);
+  setInterval(() => {
+    const o = music.override;
+    // Кольцо само заполняется и пустеет, темнота идёт по кругу.
+    if (o && o.seek >= 0) o.fill = Math.max(0, Math.sin(performance.now() / 1600));
+    if (o?.stage === 'under') o.slide = (performance.now() / 6000) % 1;
+    const { peak, squeeze } = game.sound.output();
+    meter.textContent = `звук: ${music.stage}\nпик ${db(peak)} дБ, сжатие ${squeeze.toFixed(1)} дБ\nперегрузок: ${game.sound.overloads}`;
+    meter.classList.toggle('over', peak >= 0.98);
+  }, 100);
   document.body.append(box);
 
   setInterval(() => {

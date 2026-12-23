@@ -35,7 +35,8 @@ Node лежит в `~/.local/bin`. Если его нет в PATH: `export PATH=
 ## Где что
 
 - `src/game.ts`: ход игры, сцены 0–7. `src/config.ts`: все пороги. `src/texts.ts`: все тексты.
-- `src/vision.ts`: поиск цвета и закрытая камера. `src/audio.ts`: весь звук.
+- `src/vision.ts`: поиск цвета и закрытая камера. `src/audio.ts`: гул, эффекты, общий выход.
+- `src/music.ts`: такт, голоса, стадии. `src/score.ts`: ноты. `src/record.ts`: запись WAV в `music/` (делает `npm test`).
 - `src/world/`: камера на экране, объект, память места, квадрат, фигура. `src/prize.ts`: последняя страница.
 - `src/input/`: камера, датчики, тестовый двор. `phone.ts`: локальный HTTPS.
 

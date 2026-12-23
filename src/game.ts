@@ -1,7 +1,8 @@
 import { PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
-import { Sound, type SoundState } from './audio';
+import type { Sound, SoundState } from './audio';
 import { CFG } from './config';
 import { Hud } from './hud';
+import type { MusicState, Stage } from './music';
 import type { Eye } from './input/camera';
 import type { Orientation } from './input/orientation';
 import { Prize } from './prize';
@@ -249,6 +250,8 @@ export class Game {
     this.monument.paint(this.step, rgb);
     this.hud.ring(null);
     this.hud.skip(null);
+    this.sound.click();
+    this.sound.music.answer(this.step);
     this.sound.drain(this.pan());
   }
 
@@ -468,7 +471,7 @@ export class Game {
       }
       if (this.watched > c.openTime + c.watchTime || this.t > c.maxTime) {
         this.closing = 0;
-        this.sound.close();
+        this.sound.shut();
         this.hud.clear();
       }
     } else {
@@ -525,12 +528,36 @@ export class Game {
     this.hud.ruler(yawOf(this.look), level);
   }
 
+  /** Что сейчас должна играть музыка. */
+  private music(counting: boolean): MusicState {
+    const { scene, phase } = this;
+    let stage: Stage = 'off';
+    if (scene === 1) stage = 'calib';
+    else if (scene === 2) stage = 'signal';
+    else if (scene === 3) stage = 'object';
+    else if (scene === 4) stage = 'color';
+    else if (scene === 5) stage = counting ? 'under' : this.darkDone ? 'hush' : 'color';
+    else if (scene === 6) stage = this.closing >= 0 ? 'leave' : this.watched > 0 ? 'finale' : 'hush';
+    else if (scene === 7 && !this.prized) stage = 'leave';
+    return {
+      stage,
+      // Голос вступает, когда деталь начинает краситься.
+      colors: scene === 4 ? this.step + (phase === 'fill' ? 1 : 0) : 4,
+      seek: scene === 4 && phase !== 'fill' ? this.step : -1,
+      fill: phase === 'seek' ? this.hold : 1,
+      still: this.orient.speed < CFG.signal.stillSpeed,
+      jerk: this.orient.speed > CFG.signal.meltSpeed,
+      slide: this.darkCount / CFG.dark.holdTime,
+    };
+  }
+
   private listen(dt: number) {
     this.humMute = Math.max(0, this.humMute - dt);
     const quiet = this.scene === 5 && this.darkDone;
     let hum = 0;
     if (this.scene >= 2 && this.scene <= 5) hum = quiet || this.humMute > 0 ? 0 : 1;
-    if (this.scene === 6 && !this.popped) hum = 0.55;
+    // Пока окно закрыто, у квадрата почти тихо.
+    if (this.scene === 6 && !this.popped) hum = 0.55 * (this.watched > 0 ? 1 : CFG.music.hushHum);
     if (this.scene === 2) hum *= clamp(this.t / 4, 0, 1);
     this.hum += (hum - this.hum) * ease(dt, hum ? 0.8 : 0.1);
     const counting = this.scene === 5 && this.darkCount > 0 && !this.darkDone;
@@ -538,12 +565,11 @@ export class Game {
       pan: this.pan(),
       facing: this.facing(),
       hum: this.hum,
-      layers: this.scene >= 4 && this.scene < 7 ? this.step : 0,
-      voice: this.scene === 4 && this.phase === 'seek' ? this.step : this.scene === 5 && !counting && !this.darkDone ? 4 : -1,
-      gather: this.scene === 4 ? this.hold : 0,
       under: counting || quiet ? 1 : 0,
       mass: counting ? this.darkCount / CFG.dark.holdTime : -1,
+      music: this.music(counting),
     };
     this.sound.update(s, dt);
+    if (this.sound.music.turned(yawOf(this.look))) this.sound.click();
   }
 }

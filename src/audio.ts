@@ -1,3 +1,5 @@
+import { CFG } from './config';
+import { Music, type MusicState } from './music';
 import { clamp, lerp } from './util';
 
 export interface SoundState {
@@ -6,30 +8,41 @@ export interface SoundState {
   /** 0 спиной к объекту, 1 смотрим точно на него. */
   facing: number;
   hum: number;
-  /** Сколько цветов отдано: 0..4. Каждый добавляет слой. */
-  layers: number;
-  /** Голос ждущей детали: 0..3, 4 перед темнотой, -1 тишина. */
-  voice: number;
-  gather: number;
   /** 0 обычный звук, 1 под водой. */
   under: number;
   /** Ход темноты 0..1 или -1, если массы рядом нет. */
   mass: number;
+  music: MusicState;
 }
 
-const HUM = [[46, 0.5], [46.37, 0.42], [92.6, 0.34], [139.5, 0.2], [185.7, 0.13], [233.4, 0.07]];
-const VOICES = [337, 268, 431, 211, 131];
+/** Гул стоит на ре: частоты и доли обертонов. */
+const HUM = [[36.71, 0.5], [37.04, 0.42], [73.5, 0.34], [110.3, 0.2], [147, 0.13], [220.4, 0.07]];
+/** Как часто будить планировщик, мс. Время нот от этого не зависит. */
+const WAKE = 25;
 
 /** Весь звук синтезируется здесь, внешних файлов нет. */
 export class Sound {
-  readonly ctx: AudioContext;
+  readonly ctx: BaseAudioContext;
+  readonly music: Music;
   private n!: ReturnType<Sound['build']>;
+  private readonly voices: GainNode;
   private wait = 0;
   private t = 0;
-  private lastVoice = -1;
+  private timer = 0;
 
-  /** Создавать прямо в обработчике нажатия. */
-  constructor() {
+  /** Создавать прямо в обработчике нажатия. С offline: запись в файл, без живого звука. */
+  constructor(offline?: OfflineAudioContext) {
+    this.ctx = offline ?? this.open();
+    this.n = this.build();
+    const { under, send, place, master } = this.n;
+    this.voices = this.ctx.createGain();
+    this.voices.gain.value = CFG.music.level;
+    this.voices.connect(under);
+    this.music = new Music(this.ctx, { dry: this.voices, room: send, place, deep: master }, this.n.white);
+    if (!offline) this.timer = window.setInterval(() => this.music.tick(), WAKE);
+  }
+
+  private open() {
     // Иначе iPhone с выключенным звонком молчит.
     const nav = navigator as { audioSession?: { type: string } };
     try {
@@ -37,18 +50,32 @@ export class Sound {
     } catch {
       /* старый Safari */
     }
-    this.ctx = new AudioContext({ latencyHint: 'playback' });
-    void this.ctx.resume();
-    this.n = this.build();
+    const ctx = new AudioContext({ latencyHint: 'playback' });
+    void ctx.resume();
     const wake = () => {
-      if (document.visibilityState === 'visible') void this.ctx.resume();
+      if (document.visibilityState === 'visible') void ctx.resume();
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.ctx.suspend();
+      if (document.visibilityState === 'hidden') void ctx.suspend();
       else wake();
     });
     document.addEventListener('pointerdown', wake);
     document.addEventListener('touchend', wake);
+    // Вернулись на вкладку: музыка продолжает с начала такта.
+    let away = false;
+    ctx.addEventListener('statechange', () => {
+      if (ctx.state !== 'running') away = true;
+      else if (away) {
+        away = false;
+        this.music.restart();
+      }
+    });
+    return ctx;
+  }
+
+  close() {
+    clearInterval(this.timer);
+    void (this.ctx as AudioContext).close();
   }
 
   private build() {
@@ -101,7 +128,8 @@ export class Sound {
     const limit = c.createDynamicsCompressor();
     limit.threshold.value = -12;
     limit.ratio.value = 8;
-    limit.connect(c.destination);
+    const out = gain(CFG.music.headroom, c.destination);
+    limit.connect(out);
     const master = gain(0, limit);
     master.gain.setTargetAtTime(0.9, c.currentTime + 0.1, 1.2);
 
@@ -136,32 +164,6 @@ export class Sound {
     const breath = gain(0, humGain);
     loop(brown, filter('bandpass', 170, 1.6, breath));
 
-    const rustle = gain(0, place);
-    const rustleTone = filter('bandpass', 2600, 1.2, rustle);
-    loop(white, rustleTone);
-
-    const over = [417, 623.7, 911.2, 1372].map((f) => {
-      const g = gain(0, place);
-      osc('sine', f, g);
-      return g;
-    });
-
-    const pulse = gain(0, place);
-    osc('triangle', 61, filter('lowpass', 190, 1, pulse));
-
-    const swell = gain(0, place);
-    osc('sine', 78.3, swell);
-    osc('sine', 117.1, gain(0.6, swell));
-
-    const voice = gain(0, place);
-    const v1 = osc('sine', VOICES[0], voice);
-    const v2 = osc('sine', VOICES[0] + 1.6, gain(0.7, voice));
-
-    const gather = gain(0, world);
-    const g1 = osc('triangle', 150, gather);
-    const gatherTone = filter('bandpass', 500, 5, gain(1.6, gather));
-    loop(white, gatherTone);
-
     // Масса в темноте идёт мимо «воды», прямо в уши.
     const around = c.createStereoPanner();
     around.connect(master);
@@ -174,12 +176,16 @@ export class Sound {
     loop(brown, scrapeTone);
 
     return {
-      master, under, world, place, air, humGain, humTone, breath, rustle, rustleTone, over, pulse, swell,
-      voice, v1, v2, gather, g1, gatherTone, around, mass, massTone, m1, m2, scrape, scrapeTone, white, limit,
+      master, under, world, send, place, humGain, humTone, breath,
+      around, mass, massTone, m1, m2, scrape, scrapeTone, white, limit, out,
     };
   }
 
   update(s: SoundState, dt: number) {
+    this.music.update(s.music, dt);
+    const stage = this.music.override?.stage;
+    // Стадия из отладки приносит и свою воду.
+    if (stage) s = { ...s, under: stage === 'under' ? 1 : 0, mass: -1 };
     this.t += dt;
     this.wait -= dt;
     if (this.wait > 0) return;
@@ -197,32 +203,10 @@ export class Sound {
     // Мимо объекта гул грязный, прямо на него чистый.
     set(n.breath.gain, lerp(1.5, 0.12, clean), 0.2);
 
-    const flick = Math.random() < 0.13 ? Math.random() ** 2 : 0;
-    set(n.rustle.gain, s.layers >= 1 ? s.hum * (0.004 + flick * 0.07) : 0, flick ? 0.02 : 0.22);
-    if (flick) set(n.rustleTone.frequency, 1500 + Math.random() * 3200, 0.03);
-    n.over.forEach((g, i) => {
-      const wave = Math.max(0, Math.sin(t * (0.23 + i * 0.07) + i * 2.1));
-      set(g.gain, s.layers >= 2 ? s.hum * wave * 0.022 * lerp(0.3, 1, s.facing) : 0, 0.5);
-    });
-    set(n.pulse.gain, s.layers >= 3 ? s.hum * 0.3 * Math.max(0, Math.sin(t * 1.9)) ** 6 : 0, 0.08);
-
-    set(n.swell.gain, s.layers >= 4 ? s.hum * 0.12 * (0.5 + 0.5 * Math.sin(t * 0.55)) : 0, 0.5);
-
-    if (s.voice !== this.lastVoice) {
-      this.lastVoice = s.voice;
-      if (s.voice >= 0) {
-        n.v1.frequency.setValueAtTime(VOICES[s.voice], now);
-        n.v2.frequency.setValueAtTime(VOICES[s.voice] * 1.005, now);
-      }
-    }
-    set(n.voice.gain, s.voice >= 0 ? 0.035 * lerp(0.35, 1, s.facing) * (0.6 + 0.4 * Math.sin(t * 1.7)) : 0, 0.4);
-
-    set(n.gather.gain, s.gather > 0 ? 0.03 + s.gather * 0.11 : 0, 0.1);
-    set(n.g1.frequency, 150 * 2 ** (s.gather * 1.7), 0.1);
-    set(n.gatherTone.frequency, 420 * 2 ** (s.gather * 2.2), 0.1);
-
     set(n.under.frequency, 18000 * (260 / 18000) ** s.under, 0.35);
     set(n.world.gain, 1 - s.under * 0.72, 0.4);
+    const loud = this.music.stage === 'finale' || this.music.stage === 'leave' ? CFG.music.finale : 1;
+    set(this.voices.gain, CFG.music.level * loud * (1 - s.under * 0.72), 0.4);
 
     const on = s.mass >= 0;
     const m = clamp(s.mass, 0, 1);
@@ -281,6 +265,10 @@ export class Sound {
   tick() {
     this.burst(3200, 2400, 4, 0.03, 0.03);
   }
+  /** Сухой щелчок: ответ на действие без задержки. */
+  click() {
+    this.burst(4200, 3600, 5, 0.045, 0.025);
+  }
   drain(pan: number) {
     this.burst(2600, 160, 2.5, 0.34, 2.8, pan);
   }
@@ -288,23 +276,35 @@ export class Sound {
     this.thud(47, 0.5, 3);
     this.burst(180, 900, 3, 0.16, 2.6);
   }
-  close() {
+  shut() {
     this.burst(140, 2200, 2, 0.15, 3);
   }
   pop() {
     this.thud(38, 0.55, 2.4);
   }
 
-  /** Среднеквадратичный уровень на выходе, для отладки. */
+  /** Выход для отладки: средний уровень, пик и сжатие в децибелах. */
   private meter: AnalyserNode | null = null;
-  level() {
+  /** Сколько раз выход доходил до предела. */
+  overloads = 0;
+  output() {
     if (!this.meter) {
       this.meter = this.ctx.createAnalyser();
-      this.meter.fftSize = 2048;
-      this.n.limit.connect(this.meter);
+      this.meter.fftSize = 8192;
+      this.n.out.connect(this.meter);
     }
-    const d = new Float32Array(2048);
+    const d = new Float32Array(8192);
     this.meter.getFloatTimeDomainData(d);
-    return Math.sqrt(d.reduce((a, b) => a + b * b, 0) / d.length);
+    let sum = 0;
+    let peak = 0;
+    for (const v of d) {
+      sum += v * v;
+      peak = Math.max(peak, Math.abs(v));
+    }
+    if (peak >= 0.98) this.overloads++;
+    return { rms: Math.sqrt(sum / d.length), peak, squeeze: this.n.limit.reduction };
+  }
+  level() {
+    return this.output().rms;
   }
 }

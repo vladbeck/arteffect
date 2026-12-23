@@ -75,8 +75,15 @@ test('музыка: все стадии в WAV, без перегрузки, н�
   expect(minor).not.toContain(6);
   expect(major).toContain(6);
   expect(major).not.toContain(5);
-  expect(r.played.at(-1)!.voice).toBe('last');
-  expect(names(heard(at('тишина')))).toEqual([]);
+  // Аккорд растёт вместе с объектом, а рывок убирает его ноты.
+  expect(names(heard(at('сигнал: покой')))).toEqual(['pulse', 'strings']);
+  expect(heard(at('объект')).some((p) => p.voice === 'strings')).toBe(true);
+  expect(names(heard(at('цвет 1: ожидание'), at('перед страницей')))).not.toContain('strings');
+  expect(heard(at('конец')).some((p) => p.voice === 'last')).toBe(true);
+  expect(names(heard(at('перед страницей')))).toEqual(['strings']);
+  expect(names(heard(at('страница о супрематизме')))).toEqual(['blue', 'red', 'strings', 'yellow']);
+  const silence = r.parts[at('тишина')].t;
+  expect(r.played.filter((p) => p.asked >= silence)).toEqual([]);
 });
 
 test('музыка: стыки без щелчков, удары слышны на сетке', async ({ page }) => {
@@ -139,8 +146,21 @@ test('музыка: стыки без щелчков, удары слышны н
 test('музыка: нет дословного повтора дольше 30 секунд, у каждого голоса три петли', async ({ page }) => {
   await begin(page);
   const r = await page.evaluate(async () => {
-    const { barOf } = await (window as unknown as { ostatok: Debug }).ostatok.score();
+    const { barOf, pageBar } = await (window as unknown as { ostatok: Debug }).ostatok.score();
     const runs: number[] = [];
+    const measure = (bars: string[]) => {
+      let longest = 0;
+      for (let lag = 1; lag < 200; lag++) {
+        let run = 0;
+        for (let b = lag; b < bars.length; b++) {
+          run = bars[b] === bars[b - lag] ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+      }
+      runs.push((longest * 240) / 108);
+    };
+    // Десять минут на последней странице.
+    measure(Array.from({ length: 270 }, (_, b) => JSON.stringify(pageBar(b))));
     const loops: number[] = [];
     for (let voice = 0; voice < 4; voice++) {
       const kinds = new Set<string>();
@@ -152,15 +172,7 @@ test('музыка: нет дословного повтора дольше 30 �
         const block = Math.floor(b / 8);
         return JSON.stringify(barOf({ voice, variant: Math.floor(block / 2), bar: b % 8, block }));
       });
-      let longest = 0;
-      for (let lag = 1; lag < 200; lag++) {
-        let run = 0;
-        for (let b = lag; b < bars.length; b++) {
-          run = bars[b] === bars[b - lag] ? run + 1 : 0;
-          longest = Math.max(longest, run);
-        }
-      }
-      runs.push((longest * 240) / 108);
+      measure(bars);
     }
     return { runs, loops };
   });
@@ -200,6 +212,7 @@ test('музыка: отладка, живой такт и возвращени�
   for (const [name, want] of [
     ['калибр', 'calib'], ['сигнал', 'signal'], ['рывок', 'signal'], ['объект', 'object'], ['кольцо 2', 'color'],
     ['цвет 4', 'color'], ['темно', 'under'], ['тишина', 'hush'], ['финал', 'finale'], ['уход', 'leave'],
+    ['появление', 'signal'], ['рассвет', 'dawn'], ['страница', 'page'],
   ]) {
     await press(name);
     await expect.poll(stage).toBe(want);

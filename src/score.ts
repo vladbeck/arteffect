@@ -214,3 +214,76 @@ export const noteOfSector = (sector: number) => {
 };
 /** Нота, которой голос отвечает на взятый цвет. */
 export const answerOf = (voice: number) => (voice === RED ? [] : [CORE[voice][0]]);
+
+// ---------- струнные и последняя страница ----------
+
+export const STRINGS = 4;
+/** Собирается вместе с объектом: кварты, ни минор, ни мажор. */
+export const RISE = [45, 50, 55, 60, 62, 67];
+/** Ответ перед последней страницей: ре мажор. */
+export const DAWN = [45, 50, 57, 62, 64, 66];
+
+/** Тема страницы: аккорд и бас на каждые два такта. */
+const THEME: { chord: number[]; root: number }[] = [
+  { chord: [50, 57, 62, 66], root: 38 },
+  { chord: [47, 54, 62, 64], root: 35 },
+  { chord: [50, 55, 59, 66], root: 43 },
+  { chord: [52, 57, 62, 64], root: 45 },
+];
+/** Мелодия на восемь тактов: рисунок треугольника, спетый вдвое медленнее. */
+const SONG: [number, number][][] = [
+  [[0, 0], [6, 2], [12, 3], [20, 5], [32, 4], [38, 3], [44, 2], [64, 3], [70, 5], [76, 6], [84, 5], [96, 4], [102, 3], [108, 1]],
+  [[0, 5], [6, 7], [12, 8], [20, 7], [32, 6], [38, 5], [44, 3], [64, 5], [70, 3], [76, 2], [84, 3], [96, 2], [102, 3], [108, 1]],
+];
+/** Сколько восьмитактов тема развивается, прежде чем стихнуть. */
+export const THEME_BLOCKS = 4;
+
+/** Случайное, но всегда одинаковое число для блока. */
+const chance = (block: number, salt: number) => {
+  const x = Math.sin(block * 12.9898 + salt * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** Один такт последней страницы: ноты по голосам, пятым идут струнные. */
+export function pageBar(n: number): Hit[][] {
+  const block = Math.floor(n / BLOCK);
+  const bar = n % BLOCK;
+  const calm = block >= THEME_BLOCKS;
+  const out: Hit[][] = [[], [], [], [], []];
+  const { chord, root } = THEME[bar >> 1];
+  const last = chord.length - 1;
+  // Обращение меняется каждый блок: одна из нот уходит на октаву вверх.
+  const up = block === 0 ? -1 : Math.floor(chance(block, 2 + (bar >> 1)) * (last + 1));
+  if (bar % 2 === 0)
+    out[STRINGS].push({
+      step: 0, len: 30, vel: calm ? 0.4 : 0.55, bright: 1,
+      notes: chord.map((x, i) => (i === up && x < 60 ? x + 12 : x)),
+    });
+
+  const song = SONG[block % 2];
+  // Тихий вариант: каждая вторая нота, каждый раз начиная с другой.
+  const sung = song.filter((_, i) => !calm || (i + (block >> 1)) % 2 === 0);
+  const half = sung.length >> 1;
+  sung.forEach(([s, d], i) => {
+    if (s < bar * BAR || s >= (bar + 1) * BAR) return;
+    // В каждой половине блока меняется по ноте. Какая и куда, решает номер блока.
+    const part = Math.min(1, Math.floor(i / half));
+    const dice = chance(block, part);
+    const changed = block > 0 && i - part * half === Math.floor(dice * half);
+    out[YELLOW].push({
+      step: s % BAR, len: 6, bright: calm ? 0.7 : 0.9, vel: calm ? 0.6 : 0.85,
+      notes: [degree(changed ? d + [-2, -1, 1, 2][Math.floor(dice * 997) % 4] : d, true)],
+    });
+  });
+
+  if (block > 0 || bar >= 4) {
+    const vel = calm ? 0.35 : 0.55;
+    out[BLUE].push({ step: 0, notes: [root], len: 10, vel, bright: 0.7 });
+    if (bar % 2 && !calm) out[BLUE].push({ step: 10, notes: [root < 43 ? root + 12 : root], len: 4, vel: vel * 0.8, bright: 0.7 });
+  }
+  if (!calm && block > 0) {
+    out[RED] = barOf({ voice: RED, variant: block, bar, block, form: 'thin', vel: 0.55 });
+    if (block > 1) out[RED].push({ step: 0, notes: [], drum: 'low', len: 1, vel: 0.5, bright: 1 });
+  }
+  return out;
+}

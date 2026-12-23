@@ -59,6 +59,7 @@ export function mountDebug(game: Game) {
     ['калибр', { stage: 'calib' }],
     ['сигнал', { stage: 'signal', still: true }],
     ['рывок', { stage: 'signal', jerk: true }],
+    ['появление', { stage: 'signal', still: true, reveal: 0.01 }],
     ['объект', { stage: 'object' }],
     ...[0, 1, 2, 3].map((i): [string, Partial<MusicState>] => [`кольцо ${i + 1}`, { stage: 'color', colors: i, seek: i }]),
     ...[1, 2, 3, 4].map((i): [string, Partial<MusicState>] => [`цвет ${i}`, { stage: 'color', colors: i }]),
@@ -66,6 +67,8 @@ export function mountDebug(game: Game) {
     ['тишина', { stage: 'hush' }],
     ['финал', { stage: 'finale' }],
     ['уход', { stage: 'leave' }],
+    ['рассвет', { stage: 'dawn' }],
+    ['страница', { stage: 'page' }],
   ];
   const marks = list.map(([name, s]) =>
     button(name, (b) => {
@@ -79,6 +82,7 @@ export function mountDebug(game: Game) {
     const o = music.override;
     // Кольцо само заполняется и пустеет, темнота идёт по кругу.
     if (o && o.seek >= 0) o.fill = Math.max(0, Math.sin(performance.now() / 1600));
+    if (o && o.reveal > 0) o.reveal = Math.max(0.01, Math.sin(performance.now() / 2500));
     if (o?.stage === 'under') o.slide = (performance.now() / 6000) % 1;
     const { peak, squeeze } = game.sound.output();
     meter.textContent = `звук: ${music.stage}\nпик ${db(peak)} дБ, сжатие ${squeeze.toFixed(1)} дБ\nперегрузок: ${game.sound.overloads}`;

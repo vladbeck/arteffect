@@ -538,7 +538,7 @@ export class Game {
     else if (scene === 4) stage = 'color';
     else if (scene === 5) stage = counting ? 'under' : this.darkDone ? 'hush' : 'color';
     else if (scene === 6) stage = this.closing >= 0 ? 'leave' : this.watched > 0 ? 'finale' : 'hush';
-    else if (scene === 7 && !this.prized) stage = 'leave';
+    else if (scene === 7) stage = this.prized ? 'page' : this.t > CFG.prizeAfter - CFG.music.dawn ? 'dawn' : 'leave';
     return {
       stage,
       // Голос вступает, когда деталь начинает краситься.
@@ -548,6 +548,7 @@ export class Game {
       still: this.orient.speed < CFG.signal.stillSpeed,
       jerk: this.orient.speed > CFG.signal.meltSpeed,
       slide: this.darkCount / CFG.dark.holdTime,
+      reveal: this.monument.reveal,
     };
   }
 
@@ -565,6 +566,7 @@ export class Game {
       pan: this.pan(),
       facing: this.facing(),
       hum: this.hum,
+      noise: this.scene < 3 ? 1 : 0,
       under: counting || quiet ? 1 : 0,
       mass: counting ? this.darkCount / CFG.dark.holdTime : -1,
       music: this.music(counting),

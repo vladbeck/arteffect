@@ -8,6 +8,8 @@ export interface SoundState {
   /** 0 спиной к объекту, 1 смотрим точно на него. */
   facing: number;
   hum: number;
+  /** Шум эфира: 1, пока объект не найден, потом 0. */
+  noise: number;
   /** 0 обычный звук, 1 под водой. */
   under: number;
   /** Ход темноты 0..1 или -1, если массы рядом нет. */
@@ -176,7 +178,7 @@ export class Sound {
     loop(brown, scrapeTone);
 
     return {
-      master, under, world, send, place, humGain, humTone, breath,
+      master, under, world, send, place, air, humGain, humTone, breath,
       around, mass, massTone, m1, m2, scrape, scrapeTone, white, limit, out,
     };
   }
@@ -201,7 +203,8 @@ export class Sound {
     set(n.humGain.gain, s.hum * lerp(0.16, 0.62, s.facing) * sway, s.hum ? 0.25 : 0.05);
     set(n.humTone.frequency, lerp(95, 620, clean), 0.2);
     // Мимо объекта гул грязный, прямо на него чистый.
-    set(n.breath.gain, lerp(1.5, 0.12, clean), 0.2);
+    set(n.breath.gain, lerp(1.5, 0.12, clean) * s.noise, s.noise ? 0.2 : CFG.music.noiseFade);
+    set(n.air.gain, 0.05 * s.noise, s.noise ? 0.5 : CFG.music.noiseFade);
 
     set(n.under.frequency, 18000 * (260 / 18000) ** s.under, 0.35);
     set(n.world.gain, 1 - s.under * 0.72, 0.4);

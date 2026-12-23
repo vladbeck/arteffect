@@ -1,8 +1,8 @@
 import { CFG } from './config';
-import { answerOf, BAR, barOf, BLOCK, BLUE, degree, GREEN, noteOfSector, RED, YELLOW, type Drum, type Form, type Hit } from './score';
+import { answerOf, BAR, barOf, BLOCK, BLUE, DAWN, degree, GREEN, noteOfSector, pageBar, RED, RISE, STRINGS, YELLOW, type Drum, type Form, type Hit } from './score';
 import { clamp } from './util';
 
-export type Stage = 'off' | 'calib' | 'signal' | 'object' | 'color' | 'under' | 'hush' | 'finale' | 'leave';
+export type Stage = 'off' | 'calib' | 'signal' | 'object' | 'color' | 'under' | 'hush' | 'finale' | 'leave' | 'dawn' | 'page';
 
 export interface MusicState {
   stage: Stage;
@@ -18,9 +18,11 @@ export interface MusicState {
   jerk: boolean;
   /** Ход темноты 0..1. */
   slide: number;
+  /** Насколько проявился объект 0..1. */
+  reveal: number;
 }
 
-export const SILENT: MusicState = { stage: 'off', colors: 0, seek: -1, fill: 0, still: false, jerk: false, slide: 0 };
+export const SILENT: MusicState = { stage: 'off', colors: 0, seek: -1, fill: 0, still: false, jerk: false, slide: 0, reveal: 0 };
 
 /** Для теста и записи: что и на какое время поставлено. */
 export interface Played {
@@ -36,6 +38,13 @@ interface Live {
   from: number;
   to: number;
   src: AudioScheduledSourceNode[];
+}
+
+/** Струнная нота, которую ещё можно отпустить. */
+interface Bow {
+  midi: number;
+  from: number;
+  off: (t: number, fade: number) => void;
 }
 
 const M = CFG.music;
@@ -85,10 +94,17 @@ export class Music {
   private resumed = false;
   /** Пора сыграть последнюю ноту. */
   private last = false;
+  /** Ноты растущего аккорда и все звучащие струнные. */
+  private rise: Bow[] = [];
+  private bows: Bow[] = [];
+  private dawnAt = -1;
+  private page = -1;
 
   private readonly bus: GainNode[];
   private readonly free: GainNode;
   private readonly pulseOut: GainNode;
+  private readonly sides: GainNode[];
+  private readonly stringTone: BiquadFilterNode;
   private readonly deep: GainNode;
   private readonly slideTone: OscillatorNode;
   private readonly slideGain: GainNode;
@@ -127,6 +143,23 @@ export class Music {
     this.free.connect(gain(M.free.room, out.room));
     this.free.connect(gain(M.free.echo, echo));
     this.pulseOut = gain(M.pulse, out.place);
+    // Струнные: тонкие снизу, фильтр общий, две пилы каждой ноты разведены по сторонам.
+    const thin = c.createBiquadFilter();
+    thin.type = 'highpass';
+    thin.frequency.value = 170;
+    thin.connect(out.dry);
+    thin.connect(gain(M.strings.room, out.room));
+    this.stringTone = c.createBiquadFilter();
+    this.stringTone.type = 'lowpass';
+    this.stringTone.Q.value = 0.8;
+    this.stringTone.frequency.value = M.strings.dark;
+    this.stringTone.connect(thin);
+    this.sides = [-0.6, 0.6].map((pan) => {
+      const p = c.createStereoPanner();
+      p.pan.value = pan;
+      p.connect(this.stringTone);
+      return gain(M.strings.level, p);
+    });
     this.deep = gain(1, out.deep);
     this.slideGain = gain(0, this.deep);
     this.slideTone = c.createOscillator();
@@ -180,6 +213,7 @@ export class Music {
         this.plan = [];
         if (s.stage !== 'hush') this.entered = 0;
       }
+      this.strings(was, s.stage);
       this.strikeAt = -1;
       if (s.stage !== 'signal') this.scatter = 0;
       if (s.stage === 'calib') this.sector = null;
@@ -213,6 +247,77 @@ export class Music {
   answer(voice: number, vel = 1) {
     const step = this.soon();
     this.play(voice, { step: 0, notes: answerOf(voice), drum: voice === RED ? 'snap' : undefined, len: 4, vel, bright: 1 }, step, this.timeOf(step), true);
+  }
+
+  // ---------- струнные ----------
+
+  private strings(was: Stage, stage: Stage) {
+    const pair = `${was} ${stage}`;
+    if (pair !== 'signal object' && pair !== 'dawn page') {
+      for (const b of this.bows) b.off(this.ctx.currentTime, 0.3);
+      this.bows = [];
+      this.rise = [];
+    }
+    this.dawnAt = this.page = -1;
+    const cut = this.stringTone.frequency;
+    const step = this.soon();
+    const t = this.timeOf(step);
+    if (stage === 'object' || stage === 'page') {
+      // Объект или страница появились: аккорд раскрывается целиком.
+      for (const n of stage === 'object' ? RISE : DAWN) if (!this.rise.some((b) => b.midi === n)) this.grow(n, t, step, 0.12);
+      cut.setTargetAtTime(M.strings.bright, t, 0.25);
+      if (stage === 'object') {
+        const end = this.timeOf(step + 2 * BAR);
+        cut.setTargetAtTime(M.strings.dark, end - 1, 1);
+        for (const b of this.rise) b.off(end, 0.8);
+        this.rise = [];
+      }
+    } else if (stage === 'signal' || stage === 'dawn') cut.setTargetAtTime(M.strings.dark, t, 0.2);
+  }
+
+  private grow(midi: number, t: number, step: number, attack = 0.3) {
+    const b = this.bow(midi, t, step, 1, attack);
+    if (b) this.rise.push(b);
+  }
+
+  /** Две расстроенные пилы. Огибающая без изломов: её можно отпустить в любой миг. */
+  private bow(midi: number, t: number, step: number, vel: number, attack: number): Bow | null {
+    if (this.full) return null;
+    const src = this.sides.map((side, i) => {
+      const g = this.env(side);
+      g.gain.setTargetAtTime(vel, t, attack);
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz(midi) * 2 ** (((i ? 6 : -6) + (this.random() - 0.5) * 3) / 1200);
+      o.connect(g);
+      o.start(t);
+      return { o, g };
+    });
+    const live: Live = { from: t, to: Infinity, src: src.map((x) => x.o) };
+    this.note(live, step, 'strings', [midi]);
+    const bow: Bow = {
+      midi,
+      from: t,
+      off: (at, fade) => {
+        const end = Math.max(at, t + 0.02);
+        for (const { o, g } of src) {
+          g.gain.setTargetAtTime(0, end, fade);
+          o.stop(end + fade * 8);
+        }
+        live.to = end + fade * 8;
+      },
+    };
+    this.bows.push(bow);
+    return bow;
+  }
+
+  /** Аккорд растёт и убывает вместе с объектом, по ноте на восьмую. */
+  private follow(t: number, step: number) {
+    const all = RISE.length - 1;
+    const at = this.rise.length;
+    const need = (i: number) => 0.06 + (i * 0.86) / all;
+    if (at < all && this.s.reveal > need(at)) this.grow(RISE[at], t, step);
+    else if (at && this.s.reveal < need(at - 1) - 0.08) this.rise.pop()!.off(t, 0.25);
   }
 
   private soon() {
@@ -278,6 +383,11 @@ export class Music {
       if (this.random() < 0.65)
         this.pluck(t, n, 'scatter', degree(Math.floor(this.random() * 9), false, 50), 0.25 + this.scatter * 0.06, 0.5, this.free);
     }
+    if (s.stage === 'signal' && i % 2 === 0) this.follow(t, n);
+    if (s.stage === 'dawn') {
+      if (this.dawnAt < 0) this.dawnAt = n;
+      if ((n - this.dawnAt) % 5 === 0 && this.rise.length < DAWN.length) this.grow(DAWN[this.rise.length], t, n, 0.5);
+    }
     if (s.stage === 'under') {
       if (this.strikeAt < 0 && i % 4 === 0) this.strikeAt = n;
       if (this.strikeAt >= 0 && (n - this.strikeAt) % BAR === 0) this.strike(t, n);
@@ -292,6 +402,14 @@ export class Music {
     const s = this.s;
     const again = this.resumed;
     this.resumed = false;
+    if (s.stage === 'page' && !this.solo.size) {
+      if (!again) this.page++;
+      // Тема вступает, раскрытый аккорд переходит в неё.
+      for (const b of this.rise) b.off(this.timeOf(this.next), 0.5);
+      this.rise = [];
+      this.plan = pageBar(Math.max(0, this.page));
+      return;
+    }
     const singing = s.stage === 'color' || s.stage === 'finale' || s.stage === 'leave' || this.solo.size > 0;
     if (!singing) {
       this.plan = [];
@@ -369,8 +487,11 @@ export class Music {
   }
 
   private play(voice: number, h: Hit, step: number, t: number, short = false) {
-    if (voice === RED) this.drum(h, step, t);
-    else if (voice === YELLOW) this.pluck(t, step, NAMES[YELLOW], h.notes[0], h.vel, 0.55, this.bus[YELLOW], 2600 * h.bright);
+    if (voice === STRINGS) {
+      for (const n of h.notes) this.bow(n, t, step, h.vel, 0.35)?.off(t + h.len * this.six, 0.45);
+      this.bows = this.bows.filter((b) => b.from > t - 8);
+    } else if (voice === RED) this.drum(h, step, t);
+    else if (voice === YELLOW) this.pluck(t, step, NAMES[YELLOW], h.notes[0], h.vel, h.len > 4 ? 1.5 : 0.55, this.bus[YELLOW], 2600 * h.bright);
     else if (voice === BLUE) this.bass(h, step, t);
     else this.chord(h, step, t, short);
   }

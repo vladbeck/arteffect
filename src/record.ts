@@ -29,10 +29,10 @@ const color = (i: number): Part[] => [
 /** Все стадии подряд, как в игре, но короче. */
 export const TOUR: Part[] = [
   { name: 'калибровка', time: 15, hum: 0, state: () => ({ stage: 'calib' }) },
-  { name: 'сигнал: покой', time: 8, state: () => ({ stage: 'signal', still: true }) },
-  { name: 'сигнал: рывок', time: 1.5, state: () => ({ stage: 'signal', jerk: true }) },
-  { name: 'сигнал: снова покой', time: 6, state: () => ({ stage: 'signal', still: true }) },
-  { name: 'объект', time: 6, state: () => ({ stage: 'object' }) },
+  { name: 'сигнал: покой', time: 8, state: (t) => ({ stage: 'signal', still: true, reveal: clamp((t - 5.5) / 3, 0, 1) }) },
+  { name: 'сигнал: рывок', time: 1.5, state: (t) => ({ stage: 'signal', jerk: true, reveal: clamp(0.8 - t * 1.4, 0, 1) }) },
+  { name: 'сигнал: снова покой', time: 6, state: (t) => ({ stage: 'signal', still: true, reveal: clamp((t - 3) / 3, 0, 1) }) },
+  { name: 'объект', time: 9, state: () => ({ stage: 'object' }) },
   ...[0, 1, 2, 3].flatMap(color),
   { name: 'перед темнотой', time: 6, state: () => ({ stage: 'color', colors: 4 }) },
   { name: 'темнота', time: 6.5, state: (_t, k) => ({ stage: 'under', slide: k }) },
@@ -40,8 +40,10 @@ export const TOUR: Part[] = [
   { name: 'чёрный квадрат', time: 4.5, hum: 0.55 * CFG.music.hushHum, state: () => ({ stage: 'hush' }) },
   { name: 'финал', time: 30, hum: 0.55, state: () => ({ stage: 'finale' }) },
   { name: 'окно закрывается', time: 5.4, hum: 0.55, state: () => ({ stage: 'leave' }), start: (s) => s.shut() },
-  { name: 'конец', time: 11, hum: 0, state: () => ({ stage: 'leave' }), start: (s) => s.pop() },
-  { name: 'тишина', time: 2, hum: 0, state: () => ({ stage: 'off' }) },
+  { name: 'конец', time: 6.5, hum: 0, state: () => ({ stage: 'leave' }), start: (s) => s.pop() },
+  { name: 'перед страницей', time: CFG.music.dawn, hum: 0, state: () => ({ stage: 'dawn' }) },
+  { name: 'страница о супрематизме', time: 92, hum: 0, state: () => ({ stage: 'page' }) },
+  { name: 'тишина', time: 3, hum: 0, state: () => ({ stage: 'off' }) },
 ];
 
 export interface Take {
@@ -89,6 +91,7 @@ export async function render(parts: Part[], opt: { bare?: boolean; solo?: number
     sound.update(
       {
         pan: 0.5 * Math.sin(now * 0.4), facing: 0.75, hum: opt.bare ? 0 : (p.hum ?? 1),
+        noise: music.stage === 'calib' || music.stage === 'signal' ? 1 : 0,
         under: music.stage === 'under' || p.name.startsWith('«') ? 1 : 0,
         mass: music.stage === 'under' && !opt.bare ? music.slide : -1, music,
       },

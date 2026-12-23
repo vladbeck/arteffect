@@ -226,10 +226,27 @@ test('понятный отказ, если датчиков или камеры
   const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 } });
   const page = await ctx.newPage();
   await page.goto('/');
+  await expect(page.locator('#entry')).not.toContainText('На весь экран');
   await page.getByRole('button', { name: 'Включить визор' }).tap();
   await expect(page.locator('.fault')).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
   await page.screenshot({ path: `${SHOTS}/0-fault.png` });
   await ctx.close();
+});
+
+test('iPhone: подсказка про иконку в браузере, с иконки её нет', async ({ browser }) => {
+  for (const icon of [false, true]) {
+    const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 553 }, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    await page.addInitScript((v) => Object.defineProperty(navigator, 'standalone', { value: v }), icon);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Включить визор' })).toBeVisible();
+    await expect(page.getByText('На весь экран')).toHaveCount(icon ? 0 : 1);
+    await page.screenshot({ path: `${SHOTS}/0-iphone-${icon ? 'icon' : 'browser'}.png` });
+    await ctx.close();
+  }
+  const manifest = await (await fetch('http://localhost:4180/arteffect.webmanifest')).json();
+  for (const { src } of manifest.icons) expect((await fetch(`http://localhost:4180/${src}`)).headers.get('content-type')).toBe('image/png');
 });
 
 test('телефонный путь: камера, датчики и направления', async ({ playwright }) => {
@@ -251,6 +268,7 @@ test('телефонный путь: камера, датчики и напра�
   await hold(200, 90);
   await page.getByRole('button', { name: 'Включить визор' }).tap();
   await page.waitForFunction(() => window.ostatok?.game.scene === 1, null, { timeout: 15_000 });
+  expect(await page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
   const look = async () => {
     await page.waitForTimeout(900);
     return page.evaluate(() => {

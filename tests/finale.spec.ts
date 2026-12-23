@@ -16,7 +16,7 @@ async function square(page: Page, mood: TestYard['mood']) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto('/?test=1');
-  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
   await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
   await page.waitForTimeout(400);
   const yaw = await run(page, (o, m) => {

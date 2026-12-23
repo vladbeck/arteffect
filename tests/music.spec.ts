@@ -9,7 +9,7 @@ const FILE = 'music/ostatok-v0.2.wav';
 
 async function begin(page: Page) {
   await page.goto('/?test=1&debug=1');
-  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
   await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
 }
 

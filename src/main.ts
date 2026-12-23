@@ -26,10 +26,30 @@ const el = (tag: string, className: string, text: string) => {
   return e;
 };
 
+/** Четыре детали объекта: пустые контуры, цвет им даст игрок. */
+function outlines() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'shapes');
+  svg.setAttribute('viewBox', '44 0 234 286');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of [
+    'M206 12 L262 118 L122 106 Z',
+    'M116 145 L258 131 L263 189 L133 202 Z',
+    'M54 98 L76 92 L126 254 L104 260 Z',
+    'M154 274 A52 52 0 0 1 254 246 Z',
+  ]) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
+
 function drawEntry(fault?: keyof typeof TEXT.errors) {
   const title = el('h1', '', TEXT.title);
-  const axis = el('div', 'axis', '');
-  axis.setAttribute('aria-hidden', 'true');
+  const subtitle = el('p', 'subtitle', TEXT.subtitle);
+  title.lang = subtitle.lang = 'en';
   const text = fault
     ? [el('p', 'fault', TEXT.errors[fault])]
     : [...TEXT.entry, ...(silentRisk ? [TEXT.soundOn] : [])].map((t) => el('p', '', t));
@@ -38,7 +58,7 @@ function drawEntry(fault?: keyof typeof TEXT.errors) {
     if (fault) location.reload();
     else void begin(start);
   });
-  entry.replaceChildren(title, axis, ...text, start, el('p', 'small', TEXT.privacy));
+  entry.replaceChildren(title, subtitle, outlines(), ...text, start, el('p', 'small', TEXT.privacy));
 }
 
 async function begin(button: HTMLButtonElement) {

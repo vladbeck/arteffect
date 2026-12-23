@@ -88,7 +88,6 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
   inset: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   padding: calc(env(safe-area-inset-top) + 28px) 28px calc(env(safe-area-inset-bottom) + 28px);
   overflow: auto;
   background: #000;
@@ -96,14 +95,31 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 }
 #entry.gone { opacity: 0; pointer-events: none; }
 #entry > * { width: 100%; max-width: 30em; margin-inline: auto; }
-#entry h1 { margin-bottom: auto; font-size: 16px; font-weight: 400; }
-/* Наклонная ось: единственное, что видно до включения. */
-#entry .axis {
-  flex: 1 1 60px;
-  min-height: 60px;
-  background: linear-gradient(to top right, transparent calc(50% - 0.6px), rgb(220 170 96 / 0.5) 50%, transparent calc(50% + 0.6px));
-  margin-block: 28px;
+#entry h1 { font-size: 32px; font-weight: 400; line-height: 1.2; }
+#entry .subtitle { margin-top: 6px; font-size: 14px; color: var(--dim); }
+/* Четыре пустых контура: формы, которым не хватает цвета. */
+#entry .shapes { flex: 1 1 80px; min-height: 80px; margin-block: 24px; overflow: visible; }
+#entry .shapes path {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: drift 9s ease-in-out infinite alternate;
 }
+#entry .shapes path:nth-child(2) { animation-duration: 13s; animation-delay: -5s; }
+#entry .shapes path:nth-child(3) { animation-duration: 11s; animation-delay: -8s; }
+#entry .shapes path:nth-child(4) { animation-duration: 15s; animation-delay: -3s; }
+@keyframes drift {
+  from { transform: translate(-2px, 3px) rotate(-2deg); }
+  to { transform: translate(2px, -3px) rotate(2deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #entry .shapes path { animation: none; }
+}
+#entry p { text-wrap: pretty; }
 #entry p + p { margin-top: 12px; }
 #entry .start {
   margin-top: 32px;
@@ -118,7 +134,7 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 #entry .small { margin-top: 20px; font-size: 12px; color: var(--dim); }
 #entry .fault { white-space: pre-line; }
 
-/* После чёрного прибора: белое поле, как холст. */
+/* После чёрного визора: белое поле, как холст. */
 #prize {
   position: fixed;
   inset: 0;

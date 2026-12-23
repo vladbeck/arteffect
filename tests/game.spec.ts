@@ -19,7 +19,7 @@ async function begin(page: Page) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto('/?test=1');
-  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
   await page.waitForFunction(() => window.ostatok?.game.scene === 1);
   await page.waitForTimeout(400);
   expect(errors, 'ошибки при запуске').toEqual([]);
@@ -166,7 +166,7 @@ test('подсказки, «Пропустить» и почти неподви�
   await until(page, 'g.scene === 2');
   await page.evaluate(() => window.ostatok.game.go(4, 0));
   await expect(page.locator('#journal')).toContainText('Утро было тёплого цвета.', { timeout: 20_000 });
-  await expect(page.locator('#journal')).toContainText('Покажите прибору что-нибудь жёлтое.', { timeout: 20_000 });
+  await expect(page.locator('#journal')).toContainText('Покажите визору что-нибудь жёлтое.', { timeout: 20_000 });
   await turn(page, 0, 66, 10, 800);
   const skip = page.getByRole('button', { name: 'Пропустить' });
   await expect(skip).toBeVisible({ timeout: 30_000 });
@@ -226,7 +226,7 @@ test('понятный отказ, если датчиков или камеры
   const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 } });
   const page = await ctx.newPage();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Включить прибор' }).tap();
+  await page.getByRole('button', { name: 'Включить визор' }).tap();
   await expect(page.locator('.fault')).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: `${SHOTS}/0-fault.png` });
   await ctx.close();
@@ -249,7 +249,7 @@ test('телефонный путь: камера, датчики и напра�
     cdp.send('DeviceOrientation.setDeviceOrientationOverride', { alpha, beta, gamma });
   await page.goto('/?debug=1');
   await hold(200, 90);
-  await page.getByRole('button', { name: 'Включить прибор' }).tap();
+  await page.getByRole('button', { name: 'Включить визор' }).tap();
   await page.waitForFunction(() => window.ostatok?.game.scene === 1, null, { timeout: 15_000 });
   const look = async () => {
     await page.waitForTimeout(900);

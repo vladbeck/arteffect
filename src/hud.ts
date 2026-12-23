@@ -9,7 +9,7 @@ interface Line {
   delay: number;
 }
 
-/** Экран прибора: шкала, дуга, кольцо и журнал. */
+/** Экран визора: шкала, дуга, кольцо и журнал. */
 export class Hud {
   onTick = () => {};
   private readonly root = $<HTMLElement>('hud');

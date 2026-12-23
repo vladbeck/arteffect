@@ -24,7 +24,7 @@ async function stand(page: Page, step: number, turn: (yaw: number) => Promise<un
 }
 async function yard(page: Page, step: number) {
   await page.goto('/?test=1');
-  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
   await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
   await page.waitForTimeout(1600);
   await stand(page, step, (yaw) => page.evaluate((y) => (window as unknown as { ostatok: Debug }).ostatok.orientation.lookAt(y, 10), yaw));
@@ -170,7 +170,7 @@ test('касание: 20 быстрых нажатий не превращают
 
 test('касание: металл у каждой фигуры свой, новый удар глушит прежний, удержание гаснет', async ({ page }) => {
   await page.goto('/?test=1');
-  await page.getByRole('button', { name: 'Включить прибор' }).click();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
   await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
   const r = await page.evaluate(async () => {
     const { game } = (window as unknown as { ostatok: Debug }).ostatok;
@@ -243,7 +243,7 @@ async function phone(browser: Browser, iphone: boolean) {
   const hold = (alpha: number, beta: number) => cdp.send('DeviceOrientation.setDeviceOrientationOverride', { alpha, beta, gamma: 0 });
   await page.goto('/?debug=1');
   await hold(200, 90);
-  await page.getByRole('button', { name: 'Включить прибор' }).tap();
+  await page.getByRole('button', { name: 'Включить визор' }).tap();
   await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1, null, { timeout: 15_000 });
   await page.addStyleTag({ content: '#debug { display: none }' });
   await page.waitForTimeout(1600);

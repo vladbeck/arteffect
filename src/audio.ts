@@ -267,7 +267,7 @@ export class Sound {
     o.stop(now + time + 0.1);
   }
 
-  /** Тумблер прибора. */
+  /** Тумблер визора. */
   power() {
     this.burst(1800, 700, 2, 0.12, 0.05);
     this.thud(54, 0.35, 1.6);

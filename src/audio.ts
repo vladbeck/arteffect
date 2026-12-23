@@ -9,6 +9,8 @@ export interface SoundState {
   /** 0 спиной к объекту, 1 смотрим точно на него. */
   facing: number;
   hum: number;
+  /** На сколько полутонов поднят гул. */
+  lift: number;
   /** Шум эфира: 1, пока объект не найден, потом 0. */
   noise: number;
   /** 0 обычный звук, 1 под водой. */
@@ -166,7 +168,7 @@ export class Sound {
 
     const humGain = gain(0, place);
     const humTone = filter('lowpass', 120, 0.7, humGain);
-    for (const [f, v] of HUM) osc('sine', f, gain(v, humTone));
+    const humOsc = HUM.map(([f, v]) => osc('sine', f, gain(v, humTone)));
     const breath = gain(0, humGain);
     loop(brown, filter('bandpass', 170, 1.6, breath));
 
@@ -182,7 +184,7 @@ export class Sound {
     loop(brown, scrapeTone);
 
     return {
-      master, under, world, send, place, air, humGain, humTone, breath,
+      master, under, world, send, place, air, humGain, humTone, humOsc, breath,
       around, mass, massTone, m1, m2, scrape, scrapeTone, white, limit, out,
     };
   }
@@ -206,6 +208,7 @@ export class Sound {
     const clean = s.facing * s.facing;
     set(n.humGain.gain, s.hum * lerp(0.16, 0.62, s.facing) * sway, s.hum ? 0.25 : 0.05);
     set(n.humTone.frequency, lerp(95, 620, clean), 0.2);
+    for (const o of n.humOsc) set(o.detune, s.lift * 100, 0.7);
     // Мимо объекта гул грязный, прямо на него чистый.
     set(n.breath.gain, lerp(1.5, 0.12, clean) * s.noise, s.noise ? 0.2 : CFG.music.noiseFade);
     set(n.air.gain, 0.05 * s.noise, s.noise ? 0.5 : CFG.music.noiseFade);
@@ -288,9 +291,7 @@ export class Sound {
     this.thud(47, 0.5, 3);
     this.burst(180, 900, 3, 0.16, 2.6);
   }
-  shut() {
-    this.burst(140, 2200, 2, 0.15, 3);
-  }
+  /** Квадрат сомкнулся. */
   pop() {
     this.thud(38, 0.55, 2.4);
   }

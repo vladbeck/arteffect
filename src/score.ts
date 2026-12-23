@@ -139,6 +139,9 @@ const LOWS = [45, 50, 41, 43, 36];
 
 const pick = <T>(list: T[], i: number) => list[i % list.length];
 
+/** Поднимает ноты на несколько полутонов. */
+export const raise = (hits: Hit[], by: number): Hit[] => (by ? hits.map((h) => ({ ...h, notes: h.notes.map((n) => n + by) })) : hits);
+
 /** Один такт одного голоса. */
 export function barOf(a: Ask): Hit[] {
   const { voice, bar, block, major = false, form = 'full', vel = 1 } = a;

@@ -261,7 +261,7 @@ for (const iphone of [false, true])
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=metal'],
     });
     const { page, finger } = await phone(browser, iphone);
-    await expect(page.locator('#pads input')).toHaveCount(iphone ? 4 : 0);
+    await expect(page.locator('#pads input')).toHaveCount(iphone ? 5 : 0);
     const at = await spot(page, 0);
     const what = (p: Point) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, p);
     expect(await what(at)).toBe(iphone ? 'INPUT' : 'CANVAS');

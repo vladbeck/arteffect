@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, Fog, Group, LinearFilter, Mesh,
+  BoxGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, Fog, LinearFilter, Mesh,
   MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry, Texture, WebGLRenderer, BackSide,
   type BufferGeometry, type Quaternion,
 } from 'three';
@@ -7,21 +7,22 @@ import { CFG } from '../config';
 import { dirFrom } from '../util';
 import type { Eye } from './camera';
 
+export type Mood = 'full' | 'plain' | 'dark';
+
 /** Нарисованный двор вместо камеры. Нужен только для компьютера и тестов. */
 export class TestYard implements Eye {
   readonly image = document.createElement('canvas');
   readonly texture: Texture;
   readonly width = 540;
   readonly height = 960;
-  readonly lag = 0;
   closed = false;
+  /** Вид двора: пёстрый, почти однотонный, тёмный. */
+  mood: Mood = 'full';
 
   private readonly gl: WebGLRenderer;
   private readonly out: CanvasRenderingContext2D;
   private readonly scene = new Scene();
   private readonly cam = new PerspectiveCamera(CFG.fov, 540 / 960, 0.1, 500);
-  /** Тележка есть только при калибровке: по ней видно, что в квадрате прошлое. */
-  private readonly cart = new Group();
 
   constructor() {
     this.image.width = this.width;
@@ -41,15 +42,11 @@ export class TestYard implements Eye {
     });
   }
 
-  set past(on: boolean) {
-    this.cart.visible = on;
-  }
-
-  private add(g: BufferGeometry, color: string, yaw: number, dist: number, y: number, to: Scene | Group = this.scene) {
+  private add(g: BufferGeometry, color: string, yaw: number, dist: number, y: number) {
     const m = new Mesh(g, new MeshBasicMaterial({ color }));
     dirFrom(yaw, 0, m.position).multiplyScalar(dist).setY(y);
     m.rotation.y = (-yaw * Math.PI) / 180;
-    to.add(m);
+    this.scene.add(m);
     return m;
   }
 
@@ -111,12 +108,6 @@ export class TestYard implements Eye {
     this.add(new CylinderGeometry(0.09, 0.09, 4, 8), '#5c5c5a', -105, 6.2, -0.7);
 
     this.add(new BoxGeometry(2.6, 2.8, 0.3), '#2f7a45', 115, 6, 0.1);
-
-    for (const side of [70, -70]) {
-      this.add(new BoxGeometry(4.6, 1.5, 0.3), '#c7c1b0', side + 5, 24, -0.1, this.cart);
-      this.add(new BoxGeometry(0.3, 4.6, 0.3), '#3e3c38', side + 11, 24, 0.6, this.cart);
-    }
-    this.scene.add(this.cart);
   }
 
   update(q: Quaternion, time: number) {
@@ -132,6 +123,10 @@ export class TestYard implements Eye {
       this.cam.quaternion.copy(q);
       this.gl.render(this.scene, this.cam);
       o.drawImage(this.gl.domElement, 0, 0);
+      if (this.mood !== 'full') {
+        o.fillStyle = this.mood === 'plain' ? 'rgba(186,182,174,0.93)' : 'rgba(7,7,10,0.88)';
+        o.fillRect(0, 0, this.width, this.height);
+      }
     }
     this.texture.needsUpdate = true;
   }

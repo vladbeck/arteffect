@@ -58,7 +58,7 @@ test('игра проходится от входа до финала', async ({
   await turn(page, 60, 130, 2, 1400);
   await turn(page, 130, -120, 0, 4500);
   await until(page, 'g.scene === 2');
-  expect(await page.evaluate(() => window.ostatok.game.memory.frames.length)).toBeGreaterThanOrEqual(12);
+  expect(await page.evaluate(() => window.ostatok.game.gaze.seen.length)).toBeGreaterThanOrEqual(12);
 
   // Сигнал
   await speed(page, 1);
@@ -131,32 +131,16 @@ test('игра проходится от входа до финала', async ({
   await until(page, 'g.scene === 6');
   await page.waitForTimeout(1100);
   await shot(page, '6-square-a-fold');
-  await page.waitForTimeout(2600);
-  await shot(page, '6-square-b-black');
-  await until(page, 'g.square.open >= 1');
-  await shot(page, '6-square-c-window');
-  await turn(page, yaw, yaw + 9, 12, 600);
-  await page.waitForTimeout(500);
-  await shot(page, '6-square-d-shifted');
-  await turn(page, yaw + 9, yaw, 8, 600);
-  // Пока смотрим, фигура неподвижна; отвели взгляд: изменилась. Не больше трёх раз.
-  await page.waitForTimeout(1500);
-  expect(await page.evaluate(() => window.ostatok.game.figure.pose)).toBe(0);
-  for (let i = 1; i <= 4; i++) {
-    await turn(page, yaw, yaw - 60, 5, 500);
-    await page.waitForTimeout(600);
-    if (i === 1) await shot(page, '6-square-e-away');
-    await turn(page, yaw - 60, yaw, 8, 500);
-    await page.waitForTimeout(1700);
-    expect(await page.evaluate(() => window.ostatok.game.figure.pose)).toBe(Math.min(i, 3));
-    if (i <= 3) await shot(page, `6-square-f-pose${i}`);
+  for (let i = 1; i <= 3; i++) {
+    await until(page, 'g.ready');
+    await page.mouse.click(195, 420);
+    await until(page, `g.rung === ${i}`);
   }
+  // Полёт ускоряем, журнал смотрим в обычном темпе.
+  await until(page, 'g.square.world === 1');
   await speed(page, 3);
-  await until(page, 'g.square.size < 0.5');
-  await shot(page, '6-square-g-closing');
-
   await until(page, 'g.scene === 7');
-  await expect(page.locator('#journal')).toContainText('Наблюдателей: 2.', { timeout: 12_000 });
+  await expect(page.locator('#journal')).toContainText('Наблюдателей: 1.', { timeout: 12_000 });
   await until(page, 'g.t > 7');
   await speed(page, 1);
   await shot(page, '7-end');
@@ -172,85 +156,8 @@ test('игра проходится от входа до финала', async ({
   await page.waitForTimeout(200);
   await shot(page, '7-prize-c-small-bottom');
   await page.getByRole('button', { name: 'Повторить' }).click();
-  await until(page, 'g.scene === 1 && g.memory.frames.length <= 1');
+  await until(page, 'g.scene === 1 && g.gaze.seen.length <= 1');
   expect(errors).toEqual([]);
-});
-
-test('прошлое и фигура видны только внутри квадрата', async ({ page }) => {
-  await begin(page);
-  await speed(page, 2);
-  await turn(page, 0, 110, 0, 4000);
-  await turn(page, 110, -90, 0, 6000);
-  await until(page, 'g.scene === 2');
-  const yaw = await page.evaluate(() => (window.ostatok.game as unknown as { yaw: number }).yaw);
-  await turn(page, -90, yaw, 7, 1200);
-  await page.evaluate(() => window.ostatok.game.go(6));
-  await until(page, 'g.square.open >= 1 && g.monument.fold >= 1');
-  await page.waitForTimeout(400);
-
-  // Останавливаем время: зерно и картинка одинаковы на обоих снимках.
-  await speed(page, 0);
-  await page.waitForTimeout(200);
-  const diff = async (hide: 'memory' | 'figure') => {
-    const a = await page.screenshot();
-    await page.evaluate((k) => {
-      const o = window.ostatok.game[k].group;
-      o.traverse((m) => m.layers.set(5));
-    }, hide);
-    await page.waitForTimeout(150);
-    const b = await page.screenshot();
-    await page.evaluate((k) => window.ostatok.game[k].group.traverse((m) => m.layers.set(0)), hide);
-    return page.evaluate(
-      async ([x, y]) => {
-        const load = async (s: string) => {
-          const i = new Image();
-          i.src = `data:image/png;base64,${s}`;
-          await i.decode();
-          const c = document.createElement('canvas');
-          c.width = i.width;
-          c.height = i.height;
-          const g = c.getContext('2d')!;
-          g.drawImage(i, 0, 0);
-          return g.getImageData(0, 0, c.width, c.height);
-        };
-        const p = await load(x);
-        const q = await load(y);
-        const box = { n: 0, x0: 1e9, x1: -1, y0: 1e9, y1: -1 };
-        for (let i = 0; i < p.data.length; i += 4) {
-          if (Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) < 12) continue;
-          const px = ((i / 4) % p.width) / 2;
-          const py = Math.floor(i / 4 / p.width) / 2;
-          box.n++;
-          box.x0 = Math.min(box.x0, px);
-          box.x1 = Math.max(box.x1, px);
-          box.y0 = Math.min(box.y0, py);
-          box.y1 = Math.max(box.y1, py);
-        }
-        return box;
-      },
-      [a.toString('base64'), b.toString('base64')] as const,
-    );
-  };
-  const square = await page.evaluate(() => {
-    const g = window.ostatok.game;
-    const cam = (g as unknown as { cam: import('three').PerspectiveCamera }).cam;
-    const V = g.square.dir.constructor as typeof import('three').Vector3;
-    const pts = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, y]) => {
-      const p = new V(x, y, 0).applyMatrix4(g.square.group.matrixWorld).project(cam);
-      return [(p.x / 2 + 0.5) * innerWidth, (0.5 - p.y / 2) * innerHeight];
-    });
-    const xs = pts.map((p) => p[0]);
-    const ys = pts.map((p) => p[1]);
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-  });
-  for (const what of ['memory', 'figure'] as const) {
-    const d = await diff(what);
-    expect(d.n, `${what}: внутри квадрата что-то есть`).toBeGreaterThan(500);
-    expect(d.x0).toBeGreaterThan(square.x0 - 2);
-    expect(d.x1).toBeLessThan(square.x1 + 2);
-    expect(d.y0).toBeGreaterThan(square.y0 - 2);
-    expect(d.y1).toBeLessThan(square.y1 + 2);
-  }
 });
 
 test('подсказки, «Пропустить» и почти неподвижная калибровка', async ({ page }) => {
@@ -273,7 +180,10 @@ test('подсказки, «Пропустить» и почти неподви�
   await expect(skip).toBeVisible({ timeout: 40_000 });
   await skip.click({ force: true });
   await until(page, 'g.scene === 6');
-  await until(page, 'g.scene === 7');
+  // Без касаний сцена ждёт и подсказывает.
+  await expect(page.locator('#journal')).toContainText('Он ждёт.', { timeout: 20_000 });
+  await expect(page.locator('#journal')).toContainText('Коснитесь его.', { timeout: 20_000 });
+  expect(await page.evaluate(() => window.ostatok.game.scene)).toBe(6);
 });
 
 test('звук есть, камера закрывается ладонью и отличается от стены', async ({ page }) => {
@@ -361,9 +271,9 @@ test('телефонный путь: камера, датчики и напра�
   await hold(170, 110); // подняли взгляд на 20 градусов
   v = await look();
   expect(v.pitch).toBeCloseTo(20, 0);
-  expect(await page.evaluate(() => window.ostatok.game.memory.frames.length)).toBeGreaterThanOrEqual(2);
-  await page.locator('#debug button', { hasText: '6' }).tap();
-  await until(page, 'g.scene === 6 && g.square.open >= 0', 10_000);
+  expect(await page.evaluate(() => window.ostatok.game.gaze.seen.length)).toBeGreaterThanOrEqual(2);
+  await page.locator('#debug').getByRole('button', { name: '6', exact: true }).tap();
+  await until(page, 'g.scene === 6 && g.square.alpha > 0.5', 10_000);
   await page.screenshot({ path: `${SHOTS}/8-phone-debug.png` });
   expect(errors).toEqual([]);
   await browser.close();

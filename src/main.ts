@@ -80,7 +80,7 @@ async function begin(button: HTMLButtonElement) {
   game.start();
   entry.classList.add('gone');
   setTimeout(() => (entry.hidden = true), 1500);
-  if (debug) mountDebug(game);
+  if (debug) mountDebug(game, eye);
   if (debug || desktop) Object.assign(window, { ostatok: { game, orientation, eye, record: () => import('./record'), score: () => import('./score') } });
 }
 

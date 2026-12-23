@@ -1,5 +1,4 @@
 import { LinearFilter, Texture, VideoTexture, type Quaternion } from 'three';
-import { CFG } from '../config';
 
 /** Источник изображения: настоящая камера или нарисованный двор. */
 export interface Eye {
@@ -7,8 +6,6 @@ export interface Eye {
   readonly texture: Texture;
   readonly width: number;
   readonly height: number;
-  /** На сколько секунд изображение отстаёт от датчиков. */
-  readonly lag: number;
   update(q: Quaternion, time: number): void;
 }
 
@@ -22,9 +19,6 @@ const WANT: MediaStreamConstraints = {
 export class PhoneEye implements Eye {
   readonly image = document.createElement('video');
   texture!: Texture;
-  get lag() {
-    return CFG.sensors.videoLag;
-  }
 
   get width() {
     return this.image.videoWidth || 720;

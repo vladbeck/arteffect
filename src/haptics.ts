@@ -42,7 +42,7 @@ export class Haptics {
     if (this.enabled && 'vibrate' in navigator) navigator.vibrate(CFG.haptics.ms[piece]);
   }
 
-  /** Кладёт переключатель на фигуру. null: убрать. */
+  /** Кладёт переключатель на фигуру или квадрат. null: убрать. */
   place(i: number, area: Point[] | null) {
     const pad = this.pads[i];
     pad.hidden = !area;

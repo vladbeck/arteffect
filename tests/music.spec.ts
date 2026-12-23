@@ -46,7 +46,7 @@ test('музыка: все стадии в WAV, без перегрузки, н�
 
   // Каждая нота стоит на шестнадцатой и поставлена заранее.
   expect(r.played.length).toBeGreaterThan(200);
-  expect(r.anchors.length, 'такт сдвигается только перед финалом').toBe(2);
+  expect(r.anchors.length, 'такт сдвигается только с первым и третьим касанием').toBe(3);
   for (const p of r.played) {
     const off = Math.min(...r.anchors.map((a) => Math.abs((p.t - a) / r.six - Math.round((p.t - a) / r.six)) * r.six));
     expect(off).toBeLessThan(1e-6);
@@ -63,18 +63,23 @@ test('музыка: все стадии в WAV, без перегрузки, н�
   expect(names(heard(at('цвет 1: деталь красится')))).toEqual(['yellow']);
   // Ритма нет до красного.
   expect(heard(0, at('цвет 3: ожидание')).some((p) => p.voice === 'red')).toBe(false);
-  expect(names(heard(at('чёрный квадрат')))).toEqual([]);
-  // Аккорды вступают в финале вместе со всеми.
-  expect(names(heard(at('финал')))).toEqual(['blue', 'green', 'red', 'yellow']);
-  // Минор, потом мажор: фа, потом фа-диез.
-  const finale = heard(at('финал'));
-  const t0 = finale[0].t;
-  const minor = finale.filter((p) => p.t < t0 + 64 * r.six - 0.01).flatMap((p) => p.notes.map((n) => n % 12));
-  const major = finale.filter((p) => p.t > t0 + 64 * r.six - 0.01).flatMap((p) => p.notes.map((n) => n % 12));
-  expect(minor).toContain(5);
-  expect(minor).not.toContain(6);
-  expect(major).toContain(6);
-  expect(major).not.toContain(5);
+  expect(names(heard(at('чёрный квадрат: покой'), at('первое касание')))).toEqual([]);
+  // С каждым касанием голосов больше, все четыре впервые в полную силу после третьего.
+  expect(names(heard(at('первое касание')))).toEqual(['green', 'pulse', 'yellow']);
+  expect(names(heard(at('второе касание')))).toEqual(['blue', 'green', 'pulse', 'red', 'yellow']);
+  expect(names(heard(at('мир без предметов')))).toEqual(['blue', 'green', 'red', 'yellow']);
+  // Ми минор, фа-диез минор, ре мажор. Вторая ступень приходит со следующего такта.
+  const tones = (l: typeof r.played) => [...new Set(l.flatMap((p) => p.notes.map((n) => n % 12)))];
+  const bar = 16 * r.six;
+  for (const n of tones(heard(at('первое касание')))) expect([4, 7, 9, 11, 2]).toContain(n);
+  const second = heard(at('второе касание')).filter((p) => p.t > r.parts[at('второе касание')].t + bar);
+  for (const n of tones(second)) expect([6, 9, 11, 1, 4]).toContain(n);
+  for (const n of tones(heard(at('мир без предметов')))) expect([2, 4, 6, 9, 11, 7, 1]).toContain(n);
+  expect(tones(heard(at('мир без предметов')))).toContain(6);
+  // Третье касание: ровно такт тишины, потом сильная доля.
+  expect(names(heard(at('третье касание: такт тишины')))).toEqual([]);
+  const major = heard(at('мир без предметов'))[0].t - r.parts[at('третье касание: такт тишины')].t;
+  expect(Math.abs(major - bar)).toBeLessThan(0.06);
   // Аккорд растёт вместе с объектом, а рывок убирает его ноты.
   expect(names(heard(at('сигнал: покой')))).toEqual(['pulse', 'strings']);
   expect(heard(at('объект')).some((p) => p.voice === 'strings')).toBe(true);
@@ -211,7 +216,7 @@ test('музыка: отладка, живой такт и возвращени�
   const stage = () => page.evaluate(() => (window as unknown as { ostatok: Debug }).ostatok.game.sound.music.stage);
   for (const [name, want] of [
     ['калибр', 'calib'], ['сигнал', 'signal'], ['рывок', 'signal'], ['объект', 'object'], ['кольцо 2', 'color'],
-    ['цвет 4', 'color'], ['темно', 'under'], ['тишина', 'hush'], ['финал', 'finale'], ['уход', 'leave'],
+    ['цвет 4', 'color'], ['темно', 'under'], ['тишина', 'hush'], ['финал 1', 'finale'], ['финал 2', 'finale'], ['финал 3', 'finale'], ['уход', 'leave'],
     ['появление', 'signal'], ['рассвет', 'dawn'], ['страница', 'page'],
   ]) {
     await press(name);
@@ -223,7 +228,8 @@ test('музыка: отладка, живой такт и возвращени�
 
   // Пауза и возвращение: такт начинается заново.
   await press('цвет 3');
-  await page.waitForTimeout(1500);
+  // «финал 3» ставит такт на 2,2 секунды вперёд: ждём, пока он точно останется позади.
+  await page.waitForTimeout(3500);
   const r = await page.evaluate(async () => {
     const { sound } = (window as unknown as { ostatok: Debug }).ostatok.game;
     const ctx = sound.ctx as AudioContext;

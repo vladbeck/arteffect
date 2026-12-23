@@ -1,8 +1,9 @@
-import { PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import { PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { Sound, SoundState } from './audio';
 import { CFG } from './config';
 import { Hud } from './hud';
 import { Haptics } from './haptics';
+import { SLAB } from './metal';
 import type { MusicState, Stage } from './music';
 import type { Eye } from './input/camera';
 import type { Orientation } from './input/orientation';
@@ -12,13 +13,19 @@ import { TEXT } from './texts';
 import { clamp, degToRad, dirFrom, ease, forwardOf, lerp, radToDeg, smoothstep, wrapDeg, yawOf } from './util';
 import { enrich, Vision } from './vision';
 import { Backdrop } from './world/backdrop';
-import { Memory } from './world/memory';
+import { Gaze } from './world/gaze';
 import { Monument } from './world/monument';
-import { Figure, Square } from './world/square';
+import { Planes } from './world/planes';
+import { Square } from './world/square';
 
 export const SCENES = ['вход', 'калибровка', 'сигнал', 'объект', 'цвета', 'темнота', 'квадрат', 'конец'];
 type Phase = 'seek' | 'drain' | 'return' | 'fill';
 const COLORS = CFG.color.ranges.length;
+/** Такт тишины после третьего касания и начало полёта, в секундах. */
+const BAR_TIME = 240 / CFG.music.tempo;
+const FREEZE = CFG.square.freezeBars * BAR_TIME;
+const BACK = FREEZE + CFG.square.spread + CFG.square.worldTime;
+const FLIGHT = BACK + CFG.square.returnTime;
 /** Скорость вращения до первого цвета и после каждого следующего. */
 const SPIN = [1, 0.7, 0.45, 0.22, 0];
 
@@ -32,16 +39,21 @@ export class Game implements Touchable {
   hold = 0;
   darkCount = 0;
   darkDone = false;
+  /** Сколько касаний квадрата засчитано: 0..3. */
+  rung = 0;
+  /** Время с последнего засчитанного касания. */
+  rungT = 0;
   timeScale = 1;
   fps = 60;
 
   readonly hud = new Hud();
   readonly vision = new Vision();
-  readonly memory = new Memory();
+  readonly gaze = new Gaze();
   readonly monument = new Monument();
   readonly square = new Square();
-  readonly figure = new Figure();
-  readonly haptics = new Haptics(COLORS);
+  readonly planes = new Planes();
+  /** Переключатели фигур и чёрного квадрата. */
+  readonly haptics = new Haptics(COLORS + 1);
   /** Вызывается при переходе между сценами. */
   onScene = (_n: number) => {};
 
@@ -56,17 +68,18 @@ export class Game implements Touchable {
   private side = 1;
   private yaw = CFG.object.side;
   private calibrated = '';
-  private spot = { yaw: 0, elevation: 0 };
   private forced = false;
   private doneT = 0;
   private black = 0;
   private world01 = 0;
   private humMute = 0;
   private hum = 0;
-  private watched = 0;
-  private away = 0;
-  private seen = 0;
-  private closing = -1;
+  /** Сколько квадрат ждёт касания на глазах у игрока. */
+  private waited = 0;
+  private breath = 0;
+  private hide = 0;
+  private spread = false;
+  private sampled = 0;
   private popped = false;
   private prized = false;
   private readonly prize = new Prize();
@@ -76,21 +89,20 @@ export class Game implements Touchable {
   private lost = 0;
   private slow = 0;
   private ratio: number;
-  /** Видео отстаёт от датчиков, поэтому снимку нужен чуть более старый поворот. */
-  private trail: { t: number; q: Quaternion }[] = [];
   private last = 0;
   private readonly look = new Vector3();
   private readonly tmp = new Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
-    private readonly eye: Eye & { past?: boolean },
+    private readonly eye: Eye,
     private readonly orient: Orientation,
     readonly sound: Sound,
   ) {
     this.gl = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.ratio = Math.min(devicePixelRatio, CFG.maxPixelRatio);
-    this.world.add(this.backdrop.mesh, this.monument.group, this.memory.group, this.square.group, this.figure.group);
+    this.world.add(this.backdrop.mesh, this.monument.group, this.square.group);
+    this.square.group.add(this.planes.group);
     this.touch = new Touch(this, canvas, orient.byMouse);
     this.hud.onTick = () => this.sound.tick();
     this.resize();
@@ -143,6 +155,7 @@ export class Game implements Touchable {
     this.hud.ring(null);
     this.hud.center('');
     this.hud.skip(null);
+    this.hide = 0;
     switch (n) {
       case 1:
         this.reset();
@@ -166,24 +179,33 @@ export class Game implements Touchable {
         this.hud.log(TEXT.dark[0], 1.2);
         break;
       case 6:
-        this.watched = this.away = this.seen = this.lost = 0;
-        this.closing = -1;
-        this.popped = false;
+        this.rung = this.rungT = this.waited = this.breath = this.lost = 0;
+        this.popped = this.spread = false;
         this.monument.waiting = -1;
-        this.square.place(this.spot.yaw, this.spot.elevation);
-        this.monument.place(this.spot.yaw, this.spot.elevation);
-        this.square.group.visible = true;
-        this.square.open = this.square.alpha = 0;
-        this.square.size = 1;
-        this.figure.setPose(0, this.spot.yaw);
+        this.square.place(this.yaw, CFG.square.elevation);
+        this.monument.place(this.yaw, CFG.square.elevation);
+        this.square.reset();
+        this.planes.clear();
+        this.planes.palette(this.found());
         this.hud.clear();
+        // Отладка: сразу к касанию.
+        if (step) {
+          this.t = CFG.square.foldTime + CFG.square.rest;
+          for (let i = 0; i < step; i++) this.advance();
+        }
         break;
       case 7:
-        this.square.group.visible = this.figure.group.visible = this.memory.group.visible = false;
+        // Остаётся один чёрный пиксель в центре экрана.
+        this.square.reset();
+        this.square.alpha = this.square.lock = 1;
+        this.square.size = 0;
+        this.square.field = false;
+        this.planes.clear();
         this.monument.reveal = 0;
-        this.hud.log(TEXT.endPlace, 1.6, 3);
-        this.hud.log(TEXT.endTime(this.calibrated), 3.2, 3);
-        this.hud.log(TEXT.endWatchers, 5, 3);
+        this.hud.log(TEXT.endPlace, 1.2, 4);
+        this.hud.log(TEXT.endTime(this.calibrated), 2.6, 4);
+        this.hud.log(TEXT.endObjects, 4, 4);
+        this.hud.log(TEXT.endWatchers, 5.4, 4);
         break;
     }
     this.onScene(n);
@@ -192,7 +214,7 @@ export class Game implements Touchable {
   /** Приводит мир в состояние, с которого может начаться сцена n (для отладочных переходов). */
   private prepare(n: number) {
     if (n >= 2 && !this.calibrated) this.finishCalibration();
-    if (n >= 2) this.square.group.visible = this.figure.group.visible = this.memory.group.visible = false;
+    if (n >= 2) this.square.group.visible = false;
     if (n === 2) this.monument.reveal = 0;
     if (n >= 3 && n < 7) {
       this.monument.reveal = 1;
@@ -215,24 +237,24 @@ export class Game implements Touchable {
   }
 
   private reset() {
-    this.memory.clear();
+    this.gaze.clear();
+    this.planes.clear();
     this.monument.reset();
     this.calibrated = '';
     this.step = 0;
     this.hold = 0;
     this.darkDone = false;
-    this.eye.past = true;
-    this.square.group.visible = this.figure.group.visible = false;
+    this.square.group.visible = false;
     this.hud.clear();
   }
 
   private finishCalibration() {
-    this.memory.offer(this.eye, this.orient.q, 0, true);
+    this.gaze.offer(this.orient.q, 0, true);
     const now = new Date();
     this.calibrated = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
     // Объект встаёт с той стороны, которую игрок осмотрел лучше.
     const s = CFG.object.side;
-    this.side = this.memory.coverage(-s, 30) > this.memory.coverage(s, 30) ? -1 : 1;
+    this.side = this.gaze.coverage(-s, 30) > this.gaze.coverage(s, 30) ? -1 : 1;
     this.yaw = s * this.side;
     this.monument.place(this.yaw, CFG.object.elevation);
   }
@@ -265,9 +287,6 @@ export class Game implements Touchable {
   private finishDark() {
     this.darkDone = true;
     this.doneT = 0;
-    if (!this.memory.frames.length) this.memory.offer(this.eye, this.orient.q, 0, true);
-    this.spot = this.memory.bestSpot(this.yaw, CFG.square.elevation, dirFrom(this.yaw, CFG.square.elevation, this.tmp));
-    this.memory.build(dirFrom(this.spot.yaw, this.spot.elevation, this.tmp));
   }
 
   // ---------- касание ----------
@@ -283,6 +302,7 @@ export class Game implements Touchable {
 
   press(x: number, y: number) {
     if (this.prized || this.black >= 0.5) return -1;
+    if (this.scene === 6 && this.pressSquare(x, y)) return -1;
     const hit = this.touchable ? this.monument.hit(x, y, this.cam, innerWidth, innerHeight) : null;
     if (!hit) {
       this.backdrop.ripple(x / innerWidth, y / innerHeight);
@@ -294,6 +314,43 @@ export class Game implements Touchable {
     this.sound.metal.strike(hit.piece, hit.along, this.voiced(hit.piece));
     return hit.piece;
   }
+  /** Чёрный квадрат: засчитанное касание, слабый толчок или мимо (false). */
+  private pressSquare(x: number, y: number) {
+    if (this.square.world > 0) return true;
+    if (!this.solid) return false;
+    const at = this.square.at(x, y, this.cam, innerWidth, innerHeight);
+    if (!at) return false;
+    const counts = this.ready;
+    this.square.poke(at, counts ? 1 : CFG.square.weak);
+    this.haptics.tap(SLAB);
+    this.sound.metal.strike(SLAB, at[0] + 0.5, counts);
+    if (counts) this.advance();
+    return true;
+  }
+  /** Квадрат сложился и ещё не улетает. */
+  private get solid() {
+    return this.scene === 6 && this.t > CFG.square.foldTime && this.square.field;
+  }
+  /** Прежняя реакция закончилась, касание засчитается. */
+  get ready() {
+    const c = CFG.square;
+    if (this.scene !== 6 || this.rung > 2) return false;
+    return this.rung ? this.rungT >= c.settle : this.t >= c.foldTime + c.rest;
+  }
+  /** Следующее из трёх касаний. */
+  private advance() {
+    this.rung++;
+    this.rungT = this.waited = this.hints = this.breath = this.lost = 0;
+    if (this.rung === 2) {
+      this.planes.group.visible = true;
+      this.planes.four();
+    }
+    if (this.rung === 3) {
+      this.planes.gather();
+      this.hud.clear();
+    } else this.hud.log(TEXT.squareTouched[this.rung - 1], 1.4);
+  }
+
   under(piece: number, x: number, y: number) {
     return this.touchable && this.monument.covers(piece, x, y, this.cam, innerWidth, innerHeight, CFG.touch.stray);
   }
@@ -315,6 +372,8 @@ export class Game implements Touchable {
     if (!this.haptics.follows || this.touch.active) return;
     for (let i = 0; i < COLORS; i++)
       this.haptics.place(i, this.touchable ? this.monument.area(i, this.cam, innerWidth, innerHeight) : null);
+    const open = this.solid && this.rung < 3;
+    this.haptics.place(SLAB, open ? this.square.area(this.cam, innerWidth, innerHeight) : null);
   }
 
   // ---------- каждый кадр ----------
@@ -331,9 +390,6 @@ export class Game implements Touchable {
     this.cam.updateMatrixWorld();
     forwardOf(this.orient.q, this.look);
 
-    this.trail.push({ t: this.time, q: this.orient.q.clone() });
-    while (this.trail.length > 1 && this.trail[1].t <= this.time - this.eye.lag) this.trail.shift();
-
     this.vision.update(this.eye, this.cam.aspect, dt);
     if (!this.vision.closed) this.monument.setTone(this.vision.average, dt);
 
@@ -344,15 +400,12 @@ export class Game implements Touchable {
       if (this.t > CFG.objectScene.duration) this.go(4);
     } else if (this.scene === 4) this.colors(dt);
     else if (this.scene === 5) blackTo = this.dark(dt);
-    else if (this.scene === 6) this.window(dt);
+    else if (this.scene === 6) this.touches(dt);
     else if (this.scene === 7) this.end();
-
-    // Пока видна только камера, память продолжает добирать новые направления.
-    if (this.scene === 2 && this.monument.reveal < 0.02 && !this.vision.closed) this.remember();
 
     this.black += (blackTo - this.black) * ease(dt, blackTo > this.black ? 0.12 : 0.45);
     if (Math.abs(this.black - blackTo) < 0.004) this.black = blackTo;
-    this.hud.black(this.black);
+    this.hud.black(this.black, this.hide);
 
     this.touch.update();
     this.draw(dt);
@@ -361,23 +414,21 @@ export class Game implements Touchable {
     this.hud.update(dt);
   }
 
-  private remember() {
-    return this.memory.offer(this.eye, this.trail[0].q, this.orient.speed);
+  /** Цвета четырёх деталей. Пропущенный: запасной. */
+  private found() {
+    return this.monument.parts.map((p) => p.u.color.value.toArray() as [number, number, number]);
   }
 
   private hFov() {
     return 2 * radToDeg(Math.atan(Math.tan(degToRad(this.cam.fov / 2)) * this.cam.aspect));
   }
-  private targetYaw() {
-    return this.scene >= 6 ? this.spot.yaw : this.yaw;
-  }
   private delta() {
-    return wrapDeg(this.targetYaw() - yawOf(this.look));
+    return wrapDeg(this.yaw - yawOf(this.look));
   }
   /** Угол между взглядом и объектом. */
   private offAngle() {
-    const e = this.scene >= 6 ? this.spot.elevation : CFG.object.elevation;
-    return radToDeg(this.look.angleTo(dirFrom(this.targetYaw(), e, this.tmp)));
+    const e = this.scene >= 6 ? CFG.square.elevation : CFG.object.elevation;
+    return radToDeg(this.look.angleTo(dirFrom(this.yaw, e, this.tmp)));
   }
   private pan() {
     return Math.sin(degToRad(this.delta()));
@@ -388,8 +439,8 @@ export class Game implements Touchable {
 
   private calibration() {
     const c = CFG.calibration;
-    if (this.t > 0.6) this.remember();
-    const seen = this.memory.frames.length / c.targetFrames;
+    if (this.t > 0.6) this.gaze.offer(this.orient.q, this.orient.speed);
+    const seen = this.gaze.seen.length / c.targetLooks;
     this.hud.arc(Math.max(Math.min(seen, this.t / c.minTime), (this.t - c.maxTime + 6) / 6));
     if ((seen >= 1 && this.t >= c.minTime) || this.t >= c.maxTime) {
       this.finishCalibration();
@@ -469,7 +520,6 @@ export class Game implements Touchable {
         this.step = i + 1;
         if (i === COLORS - 1) {
           this.humMute = 1.2;
-          this.eye.past = false;
           this.go(5);
         } else this.beginColor(i + 1);
       }
@@ -490,7 +540,6 @@ export class Game implements Touchable {
       }
       return covered ? 1 : 0;
     }
-    this.memory.upload(this.gl);
     this.doneT += dt;
     if (this.doneT > c.silence) this.hud.center(TEXT.allowed);
     const wait = this.doneT - c.silence;
@@ -499,50 +548,80 @@ export class Game implements Touchable {
     return 1;
   }
 
-  private window(dt: number) {
+  /** Чёрный квадрат: сцену ведут три касания. */
+  private touches(dt: number) {
     const c = CFG.square;
     const s = this.square;
-    const off = this.offAngle();
-    const inView = off < c.awayDeg * 0.75;
     this.monument.fold = clamp(this.t / c.foldTime, 0, 1);
     if (this.monument.fold >= 1) this.monument.reveal = 0;
+    s.alpha = smoothstep(this.t, 0.1, 1.5);
+    this.rungT += this.rung ? dt : 0;
 
-    if (this.closing < 0) {
-      s.alpha = smoothstep(this.t, 0.1, 1.5);
+    if (this.rung === 3) this.finale();
+    else {
       s.size = lerp(0.35, 1, smoothstep(this.t, 0.1, c.foldTime));
-      // Окно не откроется, пока на квадрат не посмотрят.
-      if (this.watched > 0 || inView) this.watched += this.t > c.openAt ? dt * (inView ? 1 : 0.25) : 0;
-      s.open = smoothstep(this.watched, 0, c.openTime);
+      this.await(dt);
+      if (this.rung === 1) {
+        s.open = smoothstep(this.rungT, 0.1, 2.4);
+        const fresh = !this.planes.group.visible;
+        if (this.rungT > 0.9) {
+          this.planes.group.visible = true;
+          this.planes.look(this.eye, this.cam.aspect, 1, yawOf(this.look), dt, 0, fresh, 1.4);
+        }
+      } else if (this.rung === 2) s.open = 1;
+    }
+  }
 
-      this.lost = inView ? 0 : this.lost + dt;
-      if (this.lost > c.hintAfter) {
-        this.lost = -20;
-        this.hud.log(this.delta() > 0 ? TEXT.squareRight : TEXT.squareLeft);
-      }
-      if (inView && s.open > 0.6) this.seen += dt;
-      this.away = off > c.awayDeg ? this.away + dt : 0;
-      if (this.away > c.awayTime && this.seen > 1.2 && this.figure.pose < c.maxChanges) {
-        this.seen = 0;
-        this.figure.setPose(this.figure.pose + 1, this.spot.yaw);
-      }
-      if (this.watched > c.openTime + c.watchTime || this.t > c.maxTime) {
-        this.closing = 0;
-        this.sound.shut();
-        this.hud.clear();
-      }
-    } else {
-      this.closing += dt;
-      const k = this.closing / c.closeTime;
-      s.open = Math.min(s.open, 1 - smoothstep(k, 0, 0.45));
-      s.size = lerp(1, 0.02, smoothstep(k, 0.1, 0.8));
-      if (k >= 1.15 && !this.popped) {
+  /** Квадрат ждёт: дыхание и подсказки. */
+  private await(dt: number) {
+    const c = CFG.square;
+    const inView = this.offAngle() < c.viewDeg;
+    this.lost = inView ? 0 : this.lost + dt;
+    if (this.lost > c.hintAfter) {
+      this.lost = -20;
+      this.hud.log(this.delta() > 0 ? TEXT.squareRight : TEXT.squareLeft);
+    }
+    if (this.ready && inView) this.waited += dt;
+    if (this.hints < 2 && this.waited > c.waitAt[this.hints + 1]) this.hud.log(TEXT.squareWaits[this.hints++]);
+    const deep = this.ready ? (this.waited > c.waitAt[0] ? c.breathStrong : c.breath) : 0;
+    this.breath += (deep - this.breath) * ease(dt, deep ? 1.5 : 0.2);
+    this.square.breath = this.breath * Math.sin(this.sound.music.phase(c.breathBars[this.rung]) * Math.PI * 2);
+  }
+
+  /** После третьего касания: такт тишины, весь экран, возвращение, полёт. */
+  private finale() {
+    const c = CFG.square;
+    const s = this.square;
+    const t = this.rungT;
+    s.breath = 0;
+    if (t < FREEZE) {
+      s.open = 1 - smoothstep(t, 0.2, 0.75);
+      if (t > 0.6 && !this.popped) {
         this.popped = true;
-        s.alpha = 0;
         this.sound.pop();
       }
-      if (k >= 1.7) this.go(7);
+      return;
     }
-    this.memory.group.visible = this.figure.group.visible = s.open > 0;
+    if (t < FLIGHT) {
+      s.open = 2;
+      s.world = smoothstep(t, FREEZE, FREEZE + c.spread) * (1 - smoothstep(t, BACK, FLIGHT));
+      this.hide = clamp(s.world * 3, 0, 1);
+      this.planes.group.visible = true;
+      if (t < BACK) this.planes.look(this.eye, this.cam.aspect, this.cam.aspect, yawOf(this.look), t - this.sampled, s.core / 2, !this.spread, 0.15);
+      this.sampled = t;
+      this.spread = true;
+      return;
+    }
+    if (s.field) {
+      s.world = this.hide = 0;
+      s.field = false;
+      this.planes.clear();
+    }
+    // Размер убывает в одно и то же число раз за секунду: так удаляется тяжёлый предмет.
+    const k = clamp((t - FLIGHT) / c.flyTime, 0, 1);
+    s.size = Math.exp(-5.2 * k ** 1.25);
+    s.lock = smoothstep(k, 0.45, 1);
+    if (k >= 1) this.go(7);
   }
 
   private end() {
@@ -566,7 +645,7 @@ export class Game implements Touchable {
     u.grit.value = this.world01;
 
     const facing = this.offAngle() < 80;
-    const p = dirFrom(this.targetYaw(), CFG.object.elevation, this.tmp).multiplyScalar(60).project(this.cam);
+    const p = dirFrom(this.yaw, CFG.object.elevation, this.tmp).multiplyScalar(60).project(this.cam);
     const spot = u.spot.value as Vector2;
     if (facing) spot.set((p.x * this.cam.aspect) / 2, p.y / 2);
     const air = this.scene === 2 ? 1 - this.monument.reveal * 0.8 : this.scene >= 3 && this.scene < 6 ? 0.2 : 0;
@@ -575,9 +654,10 @@ export class Game implements Touchable {
     else u.drainDir.value.set(this.delta() > 0 ? 0.95 : -0.95, 0.3);
 
     this.monument.update(dt, this.time, this.ratio, this.world01);
-    this.memory.update(this.time, this.ratio);
-    this.square.update(this.time, this.ratio, this.hFov());
-    this.figure.update(this.time, this.ratio);
+    this.square.update(dt, this.time, this.ratio, this.cam, this.hFov(), innerHeight);
+    this.planes.update(dt, Math.sqrt(this.square.box.x * this.square.box.y), this.time);
+    // Под плоскостями на весь экран камеры не видно.
+    this.backdrop.mesh.visible = this.square.world < 1;
     // Под последней страницей рисовать нечего.
     if (!this.prized || this.t < CFG.prizeAfter + 4) this.gl.render(this.world, this.cam);
 
@@ -594,7 +674,7 @@ export class Game implements Touchable {
     else if (scene === 3) stage = 'object';
     else if (scene === 4) stage = 'color';
     else if (scene === 5) stage = counting ? 'under' : this.darkDone ? 'hush' : 'color';
-    else if (scene === 6) stage = this.closing >= 0 ? 'leave' : this.watched > 0 ? 'finale' : 'hush';
+    else if (scene === 6) stage = !this.rung ? 'hush' : this.rung === 3 && this.rungT > FLIGHT + CFG.square.flyTime - CFG.square.leaveBefore ? 'leave' : 'finale';
     else if (scene === 7) stage = this.prized ? 'page' : this.t > CFG.prizeAfter - CFG.music.dawn ? 'dawn' : 'leave';
     return {
       stage,
@@ -606,6 +686,7 @@ export class Game implements Touchable {
       jerk: this.orient.speed > CFG.signal.meltSpeed,
       slide: this.darkCount / CFG.dark.holdTime,
       reveal: this.monument.reveal,
+      rung: this.rung,
     };
   }
 
@@ -614,8 +695,11 @@ export class Game implements Touchable {
     const quiet = this.scene === 5 && this.darkDone;
     let hum = 0;
     if (this.scene >= 2 && this.scene <= 5) hum = quiet || this.humMute > 0 ? 0 : 1;
-    // Пока окно закрыто, у квадрата почти тихо.
-    if (this.scene === 6 && !this.popped) hum = 0.55 * (this.watched > 0 ? 1 : CFG.music.hushHum);
+    // Чёрный квадрат сначала молчит, потом тихо гудит. С полётом гул уходит.
+    if (this.scene === 6) {
+      if (!this.rung) hum = this.ready ? 0.55 * CFG.music.hushHum : 0;
+      else if (this.rung < 3 || this.rungT > FREEZE) hum = 0.55 * this.square.size;
+    }
     if (this.scene === 2) hum *= clamp(this.t / 4, 0, 1);
     this.hum += (hum - this.hum) * ease(dt, hum ? 0.8 : 0.1);
     const counting = this.scene === 5 && this.darkCount > 0 && !this.darkDone;
@@ -623,6 +707,7 @@ export class Game implements Touchable {
       pan: this.pan(),
       facing: this.facing(),
       hum: this.hum,
+      lift: this.scene === 6 && this.rung ? CFG.music.lift[this.rung - 1] : 0,
       noise: this.scene < 3 ? 1 : 0,
       under: counting || quiet ? 1 : 0,
       mass: counting ? this.darkCount / CFG.dark.holdTime : -1,

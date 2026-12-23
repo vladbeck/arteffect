@@ -1,9 +1,11 @@
 import { CFG } from './config';
 import { SCENES, type Game } from './game';
+import type { Eye } from './input/camera';
+import type { TestYard } from './input/testYard';
 import { SILENT, type MusicState } from './music';
 
 /** Отладочная панель: ?debug=1 */
-export function mountDebug(game: Game) {
+export function mountDebug(game: Game, eye: Eye) {
   const box = document.createElement('div');
   box.id = 'debug';
   const out = document.createElement('pre');
@@ -43,7 +45,14 @@ export function mountDebug(game: Game) {
   const jump = row();
   for (const n of [1, 2, 3]) button(String(n), () => game.go(n));
   ['4ж', '4с', '4к', '4з'].forEach((t, i) => button(t, () => game.go(4, i)));
-  for (const n of [5, 6, 7]) button(String(n), () => game.go(n));
+  for (const n of [5, 6]) button(String(n), () => game.go(n));
+  for (const n of [1, 2, 3]) button(`6·${n}`, () => game.go(6, n));
+  button('7', () => game.go(7));
+  if ('mood' in eye) {
+    const yard = eye as TestYard;
+    const moods = row();
+    for (const [name, mood] of [['двор пёстрый', 'full'], ['ровный', 'plain'], ['тёмный', 'dark']] as const) button(name, () => (yard.mood = mood), moods);
+  }
 
   // Звук: выход, голоса по одному, стадии без перехода по сценам.
   const music = game.sound.music;
@@ -66,7 +75,7 @@ export function mountDebug(game: Game) {
     ...[1, 2, 3, 4].map((i): [string, Partial<MusicState>] => [`цвет ${i}`, { stage: 'color', colors: i }]),
     ['темно', { stage: 'under' }],
     ['тишина', { stage: 'hush' }],
-    ['финал', { stage: 'finale' }],
+    ...[1, 2, 3].map((i): [string, Partial<MusicState>] => [`финал ${i}`, { stage: 'finale', rung: i }]),
     ['уход', { stage: 'leave' }],
     ['рассвет', { stage: 'dawn' }],
     ['страница', { stage: 'page' }],
@@ -97,7 +106,7 @@ export function mountDebug(game: Game) {
     const [h, s, val] = v.center;
     out.textContent = [
       `сцена ${game.scene}: ${SCENES[game.scene]} ${game.t.toFixed(0)} с`,
-      `кадров/с ${game.fps.toFixed(0)}, снимков ${game.memory.frames.length}`,
+      `кадров/с ${game.fps.toFixed(0)}, направлений ${game.gaze.seen.length}, разбор ${game.planes.cost.toFixed(1)} мс`,
       `оттенок ${h.toFixed(0)}° нас ${s.toFixed(2)} ярк ${val.toFixed(2)}`,
       `цвет ${(v.fraction * 100).toFixed(0)}% из ${(CFG.color.minFraction * 100).toFixed(0)}%`,
       `кадр: ярк ${v.luma.toFixed(3)} дет ${v.detail.toFixed(4)}`,

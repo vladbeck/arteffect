@@ -63,9 +63,10 @@ export class Hud {
     if (k !== null) this.ringEl.style.setProperty('--k', String(clamp(k, 0, 1)));
   }
 
-  black(k: number) {
+  /** hide: насколько скрыты шкала и журнал. */
+  black(k: number, hide = 0) {
     this.blackEl.style.opacity = String(k);
-    this.root.style.setProperty('--hud', String(1 - k));
+    this.root.style.setProperty('--hud', String((1 - k) * (1 - hide)));
   }
 
   skip(text: string | null, fn?: () => void) {

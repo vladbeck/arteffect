@@ -1,5 +1,5 @@
 import { CFG } from './config';
-import { answerOf, BAR, barOf, BLOCK, BLUE, DAWN, degree, GREEN, noteOfSector, pageBar, RED, RISE, STRINGS, YELLOW, type Drum, type Form, type Hit } from './score';
+import { answerOf, BAR, barOf, BLOCK, BLUE, DAWN, degree, GREEN, noteOfSector, pageBar, raise, RED, RISE, STRINGS, YELLOW, type Drum, type Form, type Hit } from './score';
 import { clamp } from './util';
 
 export type Stage = 'off' | 'calib' | 'signal' | 'object' | 'color' | 'under' | 'hush' | 'finale' | 'leave' | 'dawn' | 'page';
@@ -20,9 +20,11 @@ export interface MusicState {
   slide: number;
   /** Насколько проявился объект 0..1. */
   reveal: number;
+  /** Сколько касаний квадрата уже засчитано в финале: 1..3. */
+  rung: number;
 }
 
-export const SILENT: MusicState = { stage: 'off', colors: 0, seek: -1, fill: 0, still: false, jerk: false, slide: 0, reveal: 0 };
+export const SILENT: MusicState = { stage: 'off', colors: 0, seek: -1, fill: 0, still: false, jerk: false, slide: 0, reveal: 0, rung: 0 };
 
 /** Для теста и записи: что и на какое время поставлено. */
 export interface Played {
@@ -57,6 +59,11 @@ const MIX: Record<number, [Form, number][]> = {
   3: [['full', 0.6], ['full', 0.8], ['full', 0.8]],
   4: [['thin', 0.5], ['full', 0.55], ['thin', 0.5], ['full', 0.9]],
 };
+/** Две первые ступени финала. После третьего касания все четыре голоса в полную силу. */
+const RUNGS: [number, Form, number][][] = [
+  [[GREEN, 'full', 1], [YELLOW, 'full', 0.7]],
+  [[GREEN, 'full', 0.95], [YELLOW, 'full', 0.85], [BLUE, 'full', 0.75], [RED, 'thin', 0.7]],
+];
 /** В каком порядке голоса уходят в конце. */
 const LEAVE = [RED, BLUE, YELLOW, GREEN];
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -81,6 +88,8 @@ export class Music {
   private block = 0;
   private bar = 0;
   private finaleBar = -1;
+  /** Ступень, которая звучит в этом такте. */
+  private rung = 0;
   private leaveBar = -1;
   private gathered = 0;
   private form: Form | '' = '';
@@ -101,6 +110,7 @@ export class Music {
   private page = -1;
 
   private readonly bus: GainNode[];
+  private readonly levels: number[];
   private readonly free: GainNode;
   private readonly pulseOut: GainNode;
   private readonly sides: GainNode[];
@@ -131,6 +141,7 @@ export class Music {
     echo.connect(tone);
     tone.connect(gain(M.echoFeedback, echo));
     tone.connect(gain(1, out.dry, out.room));
+    this.levels = M.voices.map((v) => v.level);
     this.bus = M.voices.map((v) => {
       const p = c.createStereoPanner();
       p.pan.value = v.pan;
@@ -184,6 +195,7 @@ export class Music {
   update(asked: MusicState, dt: number) {
     const s = this.override ?? asked;
     const was = this.s.stage;
+    const rung = this.s.rung;
     this.s = s;
     const now = this.ctx.currentTime;
 
@@ -194,7 +206,7 @@ export class Music {
     if (form && form !== this.form && s.fill >= this.gathered && form !== 'full') this.answer(s.seek, form === 'two' ? 0.7 : 0.6);
     this.form = form;
 
-    const wants = s.stage === 'signal' ? (s.still ? 1 : 0) : s.stage === 'object' ? 0.45 : 0;
+    const wants = s.stage === 'signal' ? (s.still ? 1 : 0) : s.stage === 'object' ? 0.45 : s.stage === 'finale' ? M.finalePulse[s.rung - 1] : 0;
     this.pulse += (wants - this.pulse) * (1 - Math.exp(-dt / (wants > this.pulse ? 1.6 : 0.5)));
     if (s.stage === 'signal' && s.jerk) {
       if (this.pulse > 0.2 && !this.scatter) this.scatter = 10;
@@ -206,6 +218,7 @@ export class Music {
         // До этого была тишина, поэтому сдвиг сетки не слышен.
         this.entered = 4;
         this.finaleBar = -1;
+        this.rung = 0;
         this.restart();
       }
       if (s.stage !== 'leave') this.leaveBar = -1;
@@ -218,6 +231,8 @@ export class Music {
       if (s.stage !== 'signal') this.scatter = 0;
       if (s.stage === 'calib') this.sector = null;
     }
+    // Третье касание: такт тишины, потом мажор с сильной доли.
+    if (s.stage === 'finale' && s.rung === 3 && (s.stage !== was || rung !== 3)) this.freeze();
     const on = s.stage === 'under';
     if (!on && s.stage === was) return;
     this.slideGain.gain.setTargetAtTime(on ? M.under.tone : 0, now, on ? 0.9 : 0.12);
@@ -326,8 +341,8 @@ export class Music {
 
   // ---------- такт ----------
 
-  /** Такт начинается заново: после возвращения на вкладку и перед финалом. */
-  restart() {
+  /** Такт начинается заново: после возвращения на вкладку и в финале. wait: сколько секунд молчать. */
+  restart(wait = 0.06) {
     const now = this.ctx.currentTime;
     for (const l of this.live)
       if (l.from > now)
@@ -339,12 +354,30 @@ export class Music {
           }
         }
     this.live = this.live.filter((l) => l.from <= now);
-    this.anchor = now + 0.06;
+    this.anchor = now + wait;
     this.next = 0;
     this.turnedAt = -1;
     if (this.strikeAt >= 0) this.strikeAt = 0;
     this.resumed = true;
   }
+  /** Звучащее быстро гаснет, следующий такт начнётся через один. */
+  private freeze() {
+    const wait = CFG.square.freezeBars * BAR * this.six;
+    this.plan = [];
+    this.pulse = 0;
+    this.restart(wait);
+    this.resumed = false;
+    this.bus.forEach((b, i) => {
+      b.gain.setTargetAtTime(0, this.ctx.currentTime, 0.09);
+      b.gain.setTargetAtTime(this.levels[i], this.anchor - 0.03, 0.004);
+    });
+  }
+  /** Какая доля от 0 до 1 прошла в цикле из стольких тактов. */
+  phase(bars: number) {
+    const k = (this.ctx.currentTime - this.anchor) / (bars * BAR * this.six);
+    return k - Math.floor(k);
+  }
+
   /** Вызывать часто. Время нот от точности вызова не зависит. */
   tick() {
     const now = this.ctx.currentTime;
@@ -383,6 +416,9 @@ export class Music {
       if (this.random() < 0.65)
         this.pluck(t, n, 'scatter', degree(Math.floor(this.random() * 9), false, 50), 0.25 + this.scatter * 0.06, 0.5, this.free);
     }
+    // В финале пульс поднимается вместе с музыкой, со второго касания вдвое чаще.
+    if (s.stage === 'finale' && this.rung > 0 && this.rung < 3 && i % (this.rung === 1 ? 4 : 2) === 0 && this.pulse > 0.08)
+      this.beat(t, n, this.pulse * (i % 4 ? 0.6 : i ? 0.8 : 1), M.lift[this.rung - 1]);
     if (s.stage === 'signal' && i % 2 === 0) this.follow(t, n);
     if (s.stage === 'dawn') {
       if (this.dawnAt < 0) this.dawnAt = n;
@@ -418,7 +454,10 @@ export class Music {
     if (s.stage === 'color' && s.colors !== this.entered) {
       this.entered = s.colors;
       this.changed(true);
-    } else if (s.stage === 'finale' && this.finaleBar < 0) this.changed(true);
+    } else if (s.stage === 'finale' && s.rung !== this.rung) {
+      this.rung = s.rung;
+      this.changed(true);
+    }
     else if (!again && ++this.bar >= BLOCK) this.changed((this.block + 1) % 2 === 0);
     if (s.stage === 'finale' && !(again && this.finaleBar >= 0)) this.finaleBar++;
     if (s.stage === 'leave' && !again) this.leaveBar++;
@@ -436,10 +475,14 @@ export class Music {
     }
     // Уходить нечему, если финала не было.
     if (this.finaleBar < 0) return;
-    const major = s.stage === 'leave' || this.finaleBar >= M.minorBars;
+    if (s.stage === 'finale' && this.rung < 3) {
+      for (const [v, form, vel] of RUNGS[this.rung - 1] ?? [])
+        this.plan[v] = raise(barOf({ ...this.ask(v), form, vel, drive: this.rung === 2, finale: this.rung === 2 }), M.lift[this.rung - 1]);
+      return;
+    }
     LEAVE.forEach((v, order) => {
       if (s.stage === 'leave' && order <= this.leaveBar) return;
-      this.plan[v] = barOf({ ...this.ask(v), major, drive: true, finale: true });
+      this.plan[v] = barOf({ ...this.ask(v), major: true, drive: true, finale: true });
     });
     if (s.stage === 'leave' && this.leaveBar === LEAVE.length - 1) this.last = true;
     if (s.stage === 'leave' && this.leaveBar >= LEAVE.length) this.finaleBar = -1;
@@ -561,15 +604,15 @@ export class Music {
   }
 
   /** Пульс из гула. */
-  private beat(t: number, step: number, vel: number) {
+  private beat(t: number, step: number, vel: number, up = 0) {
     if (this.full) return;
     const end = t + 0.42;
     const g = this.env(this.pulseOut);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vel, t + 0.025);
     g.gain.exponentialRampToValueAtTime(0.0001, end);
-    const src = [this.osc('sine', hz(38), t, end + 0.01, g), this.osc('triangle', hz(50), t, end + 0.01, this.low(420, 0.5, g))];
-    this.note({ from: t, to: end, src }, step, 'pulse', [38]);
+    const src = [this.osc('sine', hz(38 + up), t, end + 0.01, g), this.osc('triangle', hz(50 + up), t, end + 0.01, this.low(420, 0.5, g))];
+    this.note({ from: t, to: end, src }, step, 'pulse', [38 + up]);
   }
 
   /** Медленный удар в темноте. */

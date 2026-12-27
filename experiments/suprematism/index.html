@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Супрематизм: эксперимент</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#fff;color:#121110;font:14px/1.4 "PT Mono",ui-monospace,Menlo,monospace;padding:20px;max-width:1340px;margin:auto}
+header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;margin-bottom:16px}
+h1{font-size:18px;font-weight:400;margin-right:auto}
+label{cursor:pointer}
+.file{border:1px solid;padding:8px 14px}
+.file:focus-within{outline:2px solid #b21e1c;outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+section{margin-bottom:22px}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.row canvas{width:100%;display:block}
+.sample{width:100%;display:block;margin-top:8px}
+p{margin-top:4px;color:#666;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+<h1>Фото, 5, 9 и 15 элементов</h1>
+<label><input type="checkbox" id="tall"> вертикальное поле</label>
+<label><input type="checkbox" id="sample"> образец под картиной</label>
+<label class="file">Загрузить фото<input type="file" id="file" accept="image/*" multiple></label>
+</header>
+<main id="list"></main>
+<script type="module">
+import { draw } from './compose.js';
+
+// Примеры лежат только на этом компьютере. Нет файла: строка не появится.
+const SAMPLES = ['pagoda', 'cup', 'rocket', 'cat', 'dahlia'];
+const EXTRA = ['x-parrot', 'x-cactus', 'x-guitar', 'x-nest', 'x-poppy', 'x-penguin'];
+const TALL = 390 / 844;
+const $ = (id) => document.getElementById(id);
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const waiting = new Map();
+let next = 0;
+worker.onmessage = ({ data }) => { waiting.get(data.id)(data); waiting.delete(data.id); };
+const ask = (image) => new Promise((done) => { waiting.set(++next, done); worker.postMessage({ id: next, image }, [image.data.buffer]); });
+
+const items = [];
+
+/** Середина фото в пропорциях поля. */
+function crop(bitmap, aspect) {
+  const w = Math.min(bitmap.width, bitmap.height * aspect), h = w / aspect, k = Math.min(1, 1000 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bitmap, (bitmap.width - w) / 2, (bitmap.height - h) / 2, w, h, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function render(item) {
+  const aspect = $('tall').checked ? TALL : 1, turn = (item.turn = (item.turn ?? 0) + 1);
+  const photo = crop(item.bitmap, aspect);
+  const { data, width, height } = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  const res = await ask({ data, width, height });
+  if (turn !== item.turn) return;
+  item.result = res;
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.append(photo);
+  if (!res.error) for (const n of [5, 9, 15]) {
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = Math.round(640 / aspect);
+    draw(c.getContext('2d'), res.shapes.slice(0, n), c.width, c.height);
+    row.append(c);
+  }
+  const note = document.createElement('p');
+  note.textContent = res.error ? `Не получилось: ${res.error}` : `${item.name}: фигур ${res.shapes.length}, ${Math.round(res.ms)} мс`;
+  item.el.replaceChildren(row, note);
+  if (item.ref && $('sample').checked && aspect === 1) {
+    const img = new Image();
+    img.className = 'sample'; img.src = item.ref; img.alt = 'Образец';
+    row.after(img);
+  }
+}
+
+function add(name, bitmap, ref, first) {
+  const item = { name, bitmap, ref, el: document.createElement('section') };
+  items.push(item);
+  $('list')[first ? 'prepend' : 'append'](item.el);
+  return render(item);
+}
+
+const all = () => Promise.all(items.map(render));
+$('tall').onchange = all;
+$('sample').onchange = all;
+$('file').onchange = async (e) => {
+  for (const f of [...e.target.files]) {
+    try { await add(f.name, await createImageBitmap(f), null, true); } catch { alert(`Не удалось открыть ${f.name}`); }
+  }
+  e.target.value = '';
+};
+
+async function start() {
+  const q = new URLSearchParams(location.search);
+  $('tall').checked = q.has('tall'); $('sample').checked = q.has('ref');
+  for (const name of [...SAMPLES, ...EXTRA]) {
+    try {
+      const r = await fetch(`photos/${name}.jpg`);
+      if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) continue;
+      await add(name.replace('x-', ''), await createImageBitmap(await r.blob()), SAMPLES.includes(name) && `photos/ref-${name}.png`);
+    } catch (e) { console.error(name, e); }
+  }
+  window.items = items;
+}
+start();
+</script>
+</body>
+</html>

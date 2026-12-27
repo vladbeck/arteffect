@@ -1,0 +1,277 @@
+// Ход эксперимента: смотрим, замер, картина, ладонь.
+import { PAPER, nearestPigment } from './compose.js';
+import { Motion, Watch, openCamera, photoEye, sheet, visible } from './eye.js';
+import { MAX, Picture } from './picture.js';
+import { Haptics, Touch } from './touch.js';
+
+const BEAT = 60 / 108, STILL = 9, STILL_FOR = 1.5, PALM = 1.5, TILT = 12, TILT_BACK = 9;
+const SAMPLES = ['pagoda', 'cup', 'rocket', 'cat', 'dahlia', 'x-parrot', 'x-cactus', 'x-guitar', 'x-nest', 'x-poppy', 'x-penguin'];
+const query = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), video = $('video'), view = $('view'), ctx = view.getContext('2d');
+const mac = query.has('photo') || (matchMedia('(hover: hover) and (pointer: fine)').matches && !navigator.maxTouchPoints);
+
+let W = 1, H = 1, dpr = 1;
+let state = 'start'; // start, look, measure, picture, done
+let eye = null, picture = null, frozen = null;
+let since = 0, still = 0, palm = 0, beat = 0, tilting = 0, level = 0, keyLean = 0, keyPalm = false, spent = 0;
+const motion = new Motion(), watch = new Watch(), haptics = new Haptics($('pads'), MAX), probe = sheet(48, 48, true);
+
+// ---------- Подсказки: каждая живёт, пока жест не сделан ----------
+
+const HINTS = [
+  ['tap', 'Коснитесь фигуры'],
+  ['move', 'Потяните её'],
+  ['double', 'Коснитесь дважды'],
+  ['more', mac ? 'Держите стрелку вправо' : 'Наклоните телефон вправо'],
+  ['less', mac ? 'Держите стрелку влево' : 'Наклоните телефон влево'],
+  ['fling', 'Смахните фигуру'],
+  ['hold', 'Подержите палец на фигуре'],
+  ['palm', mac ? 'Готово? Держите клавишу C' : 'Готово? Закройте камеру ладонью'],
+];
+const KEY = 'suprematism-hints';
+const learned = new Set();
+try { if (query.has('hints')) localStorage.removeItem(KEY); JSON.parse(localStorage.getItem(KEY) ?? '[]').forEach((k) => learned.add(k)); } catch { /* память закрыта: подсказки начнутся заново */ }
+function learn(k) {
+  if (learned.has(k)) return;
+  learned.add(k);
+  hintAt = performance.now() + 700;
+  try { localStorage.setItem(KEY, JSON.stringify([...learned])); } catch { /* не страшно */ }
+}
+let hintAt = 0;
+const line = $('line');
+function say(text) {
+  if (line.dataset.text === text) return;
+  line.dataset.text = text;
+  if (text) line.textContent = text;
+  line.classList.toggle('on', !!text);
+}
+let failure = '';
+function hint() {
+  if (state === 'look') return say(failure || (mac ? '' : 'Наведите и замрите'));
+  if (state !== 'picture' || !picture.settled) return say('');
+  if (picture.figures.some((f) => f.window)) return say(mac ? 'Отпустите: фигура возьмёт цвет' : 'Наведите на цвет и отпустите');
+  if (performance.now() < hintAt) return say('');
+  say(HINTS.find(([k]) => !learned.has(k))?.[1] ?? '');
+}
+
+// ---------- Поле ----------
+
+function resize() {
+  W = stage.clientWidth; H = stage.clientHeight; dpr = Math.min(devicePixelRatio || 1, 2.5);
+  view.width = Math.round(W * dpr); view.height = Math.round(H * dpr);
+}
+// Поле меняется и без события окна: Safari прячет панель, Mac сужает его до телефона.
+new ResizeObserver(resize).observe(stage);
+resize();
+
+/** Точек экрана в единице картины. */
+const unit = () => Math.min(W / Math.sqrt(picture.aspect), H * Math.sqrt(picture.aspect));
+const toField = (x, y) => { const r = stage.getBoundingClientRect(), u = unit(); return [(x - r.left - W / 2) / u, (y - r.top - H / 2) / u]; };
+
+// ---------- Замер ----------
+
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let job = 0;
+worker.onmessage = ({ data }) => {
+  if (data.id !== job || state !== 'measure') return;
+  spent = data.ms;
+  if (data.error || data.shapes.length < 6) {
+    if (data.error) console.error(data.error);
+    failure = 'Здесь мало форм. Наведите на другое';
+    return look(true);
+  }
+  picture = new Picture(data);
+  state = 'picture'; since = 0; level = motion.lean; tilting = 0; palm = 0; hintAt = 0;
+};
+worker.onerror = (e) => { console.error(e.message); failure = 'Не получилось. Обновите страницу'; look(true); };
+
+function measure() {
+  const v = visible(eye, W / H), k = Math.min(1, 1300 / v.h);
+  frozen = sheet(Math.round(v.w * k), Math.round(v.h * k), true);
+  frozen.drawImage(eye.image, v.x, v.y, v.w, v.h, 0, 0, frozen.canvas.width, frozen.canvas.height);
+  const image = frozen.getImageData(0, 0, frozen.canvas.width, frozen.canvas.height);
+  state = 'measure';
+  haptics.buzz(12);
+  worker.postMessage({ id: ++job, image: { data: image.data, width: image.width, height: image.height } }, [image.data.buffer]);
+}
+
+function look(failed = false) {
+  if (!failed) failure = '';
+  state = 'look'; since = still = 0; picture = frozen = null;
+  // Неудача с фото: само оно не изменится, нужно другое.
+  if (failed && mac) { $('start').hidden = false; state = 'start'; $('note').textContent = 'Здесь мало форм. Выберите другое фото.'; }
+}
+
+// ---------- Жесты ----------
+
+const homes = new Map();
+const touch = new Touch(stage, {
+  find: (x, y, min) => (state === 'picture' && picture.settled ? picture.hit(...toField(x, y), min / unit()) : undefined),
+  press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); },
+  tap(f) { f.held = false; learn('tap'); },
+  double(f) { f.held = false; f.next(); haptics.buzz(18); learn('double'); },
+  move(f, dx, dy) { const [x, y] = homes.get(f), u = unit(); f.tx = x + dx / u; f.ty = y + dy / u; },
+  drop(f) { f.held = false; picture.drop(f); learn('move'); },
+  cancel(f) { f.held = false; picture.drop(f); },
+  fling(f, vx, vy) { f.held = false; picture.throw(f, vx / unit(), vy / unit(), homes.get(f)); haptics.buzz(8); learn('fling'); },
+  hold(f) { f.window = true; haptics.buzz(25); },
+  release(f, taken) {
+    f.held = false; f.window = false;
+    picture.drop(f);
+    if (!taken) return;
+    f.dye(sample(f)); f.kick(1); haptics.buzz(18); learn('hold');
+  },
+});
+
+/** Средний цвет окна, притянутый к пигменту. */
+function sample(f) {
+  const poly = f.outline(), u = unit(), xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys), k = 48 / Math.max(Math.max(...xs) - x, Math.max(...ys) - y);
+  probe.save();
+  probe.clearRect(0, 0, 48, 48);
+  probe.beginPath();
+  for (const [px, py] of poly) probe.lineTo((px - x) * k, (py - y) * k);
+  probe.clip();
+  const v = visible(eye, W / H), s = k / u;
+  probe.drawImage(eye.image, v.x, v.y, v.w, v.h, (-W / 2 / u - x) * k, (-H / 2 / u - y) * k, W * s, H * s);
+  probe.restore();
+  const d = probe.getImageData(0, 0, 48, 48).data, sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; n += a; for (let c = 0; c < 3; c++) sum[c] += d[i + c] * a; }
+  return n ? nearestPigment(...sum.map((c) => c / n)) : f.pigment;
+}
+
+// ---------- Кадр ----------
+
+function think(dt) {
+  since += dt;
+  motion.update(dt);
+  if (!eye) return;
+  if (state === 'look' || state === 'picture') watch.update(eye, dt);
+  const shut = mac ? keyPalm : watch.closed;
+
+  if (state === 'look') {
+    // Без датчиков о неподвижности говорит сам кадр.
+    const calm = eye.still || (motion.ready ? motion.speed < STILL : watch.change < 0.012);
+    still = calm && !shut && since > 0.8 ? still + dt : Math.max(0, still - dt * 3);
+    if (failure && still === 0) failure = '';
+    if (still >= STILL_FOR) measure();
+  }
+
+  if (state === 'picture') {
+    picture.step(dt);
+    if (!picture.settled) return;
+    touch.update();
+    // Наклон: по одному элементу на долю.
+    const lean = mac ? keyLean : motion.lean - level;
+    const want = Math.abs(lean) > (tilting ? TILT_BACK : TILT) ? Math.sign(lean) : 0;
+    if (touch.active || shut || want !== tilting) beat = 0;
+    tilting = touch.active || shut ? 0 : want;
+    if (tilting && (beat -= dt) <= 0) {
+      beat = BEAT;
+      if (tilting > 0 ? picture.add() : picture.remove()) { haptics.buzz(8); learn(tilting > 0 ? 'more' : 'less'); }
+    }
+    palm = shut && !touch.active ? palm + dt : 0;
+    if (palm >= PALM) {
+      state = 'done'; tilting = 0; learn('palm'); haptics.buzz([20, 60, 20]);
+      picture.figures.forEach((f, i) => f.visible && f.kick(i % 2 ? -0.4 : 0.4));
+    }
+  } else if (state === 'done') picture.step(dt);
+}
+
+function paint() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, view.width, view.height);
+  if (state === 'start') return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (state === 'look') { if (eye.still) live(); return; }
+  const white = picture?.white ?? 0;
+  if (white < 1) ctx.drawImage(frozen.canvas, 0, 0, W, H);
+  if (white > 0) { ctx.globalAlpha = white; ctx.fillStyle = `rgb(${PAPER.join()})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  if (!picture) return;
+  const u = unit(), pads = [];
+  for (const { figure, poly, rgb } of picture.scene()) {
+    const px = poly.map(([x, y]) => [x * u + W / 2, y * u + H / 2]);
+    ctx.beginPath();
+    for (const [x, y] of px) ctx.lineTo(x, y);
+    ctx.closePath();
+    if (figure.window) {
+      ctx.save(); ctx.clip(); live(); ctx.restore();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#121110'; ctx.stroke();
+    } else { ctx.fillStyle = `rgb(${rgb.join()})`; ctx.fill(); }
+    if (figure.visible) pads.push(px);
+  }
+  // Пока палец на экране, переключатели стоят: иначе iPhone теряет касание.
+  if (!touch.active) haptics.place(state === 'picture' && picture.settled ? pads : []);
+}
+function live() { const v = visible(eye, W / H); ctx.drawImage(eye.image, v.x, v.y, v.w, v.h, 0, 0, W, H); }
+
+let last = performance.now(), fps = 60;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const real = (now - last) / 1000, dt = Math.min(real, 0.05);
+  last = now;
+  if (real > 0) fps += (1 / real - fps) * 0.05;
+  think(dt);
+  paint();
+  hint();
+  document.body.dataset.state = state;
+  document.body.classList.toggle('white', (picture?.white ?? 0) > 0.5);
+  $('again').hidden = state !== 'done';
+  if (query.has('debug')) $('debug').textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}`;
+}
+requestAnimationFrame(frame);
+
+// ---------- Вход ----------
+
+$('again').onclick = () => { if (mac) { state = 'start'; picture = null; $('start').hidden = false; $('note').textContent = ''; } else look(); };
+
+if (mac) {
+  document.body.classList.add('mac');
+  const begin = (bitmap) => { eye = photoEye(bitmap); $('start').hidden = true; look(); };
+  $('tap').hidden = true; $('pick').hidden = false;
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { begin(await createImageBitmap(f)); } catch { $('note').textContent = 'Этот файл открыть не удалось.'; }
+  };
+  // Примеры лежат только на компьютере автора. Нет файла: нет и примера.
+  for (const name of SAMPLES) {
+    const r = await fetch(`photos/${name}.jpg`).catch(() => null);
+    if (!r?.ok || !r.headers.get('content-type')?.startsWith('image/')) { if (name === SAMPLES[0]) break; continue; }
+    const bitmap = await createImageBitmap(await r.blob()), b = document.createElement('button'), g = sheet(120, 120);
+    const s = Math.min(bitmap.width, bitmap.height);
+    g.drawImage(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s, 0, 0, 120, 120);
+    b.append(g.canvas); b.ariaLabel = name.replace('x-', ''); b.onclick = () => begin(bitmap);
+    $('samples').append(b);
+  }
+  const lean = { ArrowRight: 20, ArrowLeft: -20 };
+  addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey) return; if (lean[e.code]) { keyLean = lean[e.code]; e.preventDefault(); } if (e.code === 'KeyC') keyPalm = true; });
+  addEventListener('keyup', (e) => { if (lean[e.code] === keyLean) keyLean = 0; if (e.code === 'KeyC') keyPalm = false; });
+  addEventListener('blur', () => { keyLean = 0; keyPalm = false; });
+} else {
+  const WHY = {
+    denied: 'Нет доступа к камере. Разрешите её для этого сайта в настройках браузера и обновите страницу.',
+    missing: 'Камера не отвечает. Закройте другие приложения с камерой и коснитесь ещё раз.',
+    insecure: 'Камера работает только по адресу https.',
+  };
+  let busy = false;
+  $('start').onclick = async () => {
+    if (busy) return;
+    busy = true;
+    // Оба запроса до первого await: iOS требует, чтобы они шли прямо из нажатия.
+    const sensors = motion.ask(), camera = openCamera(video);
+    try {
+      eye = await camera;
+      // Отказали в датчиках: событий не будет, замер пойдёт по самому кадру.
+      await sensors;
+      motion.listen();
+      $('start').hidden = true;
+      look();
+    } catch (why) { $('note').textContent = WHY[why] ?? WHY.missing; }
+    busy = false;
+  };
+}
+if (query.has('debug')) { $('debug').hidden = false; window.sup = { motion, watch, learned, get state() { return state; }, get picture() { return picture; }, get fps() { return fps; }, tilt: (v) => (keyLean = v) }; }

@@ -2,13 +2,13 @@
 import { Metal } from './metal.js';
 import { BAR, DRONE, SIX, makeBar, makeForm, metalPitch, ownNote } from './score.js';
 
-const LOOKAHEAD = 0.12, LEVEL = 2, HEADROOM = 0.82, MOST = 44, HOT = 8;
+const LOOKAHEAD = 0.12, LEVEL = 2, HEADROOM = 0.76, MOST = 44, HOT = 8;
 const VOICES = {
-  bass: { level: 0.12, pan: 0, room: 0.05, echo: 0 },
-  arp: { level: 0.34, pan: 0.28, room: 0.22, echo: 0.4 },
-  rhythm: { level: 0.34, pan: -0.28, room: 0.12, echo: 0.25 },
-  chord: { level: 0.12, pan: 0, room: 0.4, echo: 0 },
-  melody: { level: 0.27, pan: -0.12, room: 0.4, echo: 0.45 },
+  bass: { level: 0.15, pan: 0, room: 0.03, echo: 0 },
+  arp: { level: 0.58, pan: 0.28, room: 0.14, echo: 0.34 },
+  rhythm: { level: 0.42, pan: -0.28, room: 0.08, echo: 0.18 },
+  chord: { level: 0.36, pan: 0.08, room: 0.2, echo: 0.2 },
+  melody: { level: 0.56, pan: -0.16, room: 0.24, echo: 0.4 },
 };
 const DRUM = { low: [150, 1.6, 0.16, 4.2], snap: [1700, 1.1, 0.12, 0.85], hat: [8200, 0.9, 0.05, 0.9], tick: [4300, 7, 0.03, 2.2] };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -53,7 +53,7 @@ export class Sound {
     limit.connect(this.#gain(HEADROOM, c.destination));
     const master = this.#gain(0.9, limit);
     // Пространство: затухающий шум вместо записанного зала.
-    const ir = c.createBuffer(2, c.sampleRate * 3.2, c.sampleRate);
+    const ir = c.createBuffer(2, c.sampleRate * 1.5, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const d = ir.getChannelData(ch);
       let lp = 0;
@@ -64,12 +64,12 @@ export class Sound {
     this.touch = this.#gain(1, master, this.#gain(0.5, room));
     // out: включение и конец. duck: приседает под пульсом. tone: общий свет, открывается на пути.
     this.out = this.#gain(0, master);
-    this.kick = this.#gain(0.26, this.out);
+    this.kick = this.#gain(0.21, this.out);
     this.duck = this.#gain(1, this.out);
-    this.tone = this.#low(900, 0.4, this.duck);
+    this.tone = this.#low(3000, 0.4, this.duck);
     this.wetOut = this.#gain(0, room);
     this.wet = this.#gain(1, this.wetOut);
-    const echo = c.createDelay(1), dull = this.#low(2600, 0.5, this.tone);
+    const echo = c.createDelay(1), dull = this.#low(5200, 0.5, this.tone);
     echo.delayTime.value = SIX * 3;
     echo.connect(dull);
     this.feedback = this.#gain(0.34, echo);
@@ -144,7 +144,7 @@ export class Sound {
       if (t < now) continue;
       const b = this.now, late = i % 2 ? this.form.swing * SIX : 0;
       for (const p of b.pulse) if (p.step === i) this.#beat(t, p.vel, b);
-      for (const k of b.ticks) if (k.step === i) this.#play({ id: -1, channel: 'rhythm', drum: 'hat', vel: k.vel, len: 1, bright: 1 }, t + late, n, 1);
+      for (const k of b.ticks) if (k.step === i) this.#play({ id: -1, channel: 'rhythm', drum: k.drum, vel: k.vel, len: 1, bright: 1 }, t + late, n, 1);
       for (const h of b.notes) if (h.step === i) this.#play(h, t + late, n, b.gain);
     }
     this.#live = this.#live.filter((l) => l.to > now);
@@ -160,9 +160,9 @@ export class Sound {
     this.metal.tune = (from, k) => (metalPitch(c, from, k) * b.root) / b.trueRoot;
     if (!was || was.root !== b.root || was.set !== b.set || Math.abs(was.c.contrast - c.contrast) > 0.05) this.#hum(b.root, b.set, c.contrast, t);
     const set = (p, v, tau = 1.1) => p.setTargetAtTime(v, t, tau);
-    set(this.droneOut.gain, mix(0.1, 0.075, e)); set(this.droneTone.frequency, mix(420, 1800, e) * mix(0.75, 1.5, c.light));
-    set(this.tone.frequency, 700 * (mix(5, 16, c.light) ** Math.min(1, e * 1.1)));
-    set(this.wet.gain, mix(1.35, 0.65, c.light)); set(this.feedback.gain, mix(0.2, 0.55, b.sparse));
+    set(this.droneOut.gain, mix(0.055, 0.022, e)); set(this.droneTone.frequency, mix(420, 1800, e) * mix(0.75, 1.5, c.light));
+    set(this.tone.frequency, mix(2200, 3400, c.light) * mix(3, 5, c.light) ** Math.min(1, e * 1.2));
+    set(this.wet.gain, mix(1, 0.6, c.light)); set(this.feedback.gain, mix(0.18, 0.42, b.sparse));
     this.onBar?.(b);
   }
 
@@ -215,48 +215,45 @@ export class Sound {
   }
 
   #play(h, t, step, gain) {
-    if (this.#live.length >= MOST) return;
+    if (this.#live.length >= (h.id < 0 ? MOST - 12 : MOST)) return; // тихая сетка уступает фигурам
     const soft = this.now.c.round, vel = h.vel * gain, sec = h.len * SIX, g = this.#gain(0, this.bus[h.channel]), a = g.gain;
     a.setValueAtTime(0, t);
     let end, src;
+    // Удар нажатия всегда точный. Круглые картины звучат чище и дольше звенят, угловатые суше.
+    const pluck = (up, time) => { end = t + up + time; a.linearRampToValueAtTime(vel, t + up); a.exponentialRampToValueAtTime(0.0001, end); };
+    /** Призвук из того же ряда, который быстро гаснет: от него блеск. */
+    const shine = (ratio, level, time) => {
+      if (h.hz * ratio > 9000) return [];
+      const k = this.#gain(0, g);
+      k.gain.setValueAtTime(level, t); k.gain.exponentialRampToValueAtTime(0.0001, t + time);
+      return [this.#osc('sine', h.hz * ratio, t, t + time + 0.01, k)];
+    };
+    const edge = 0.6 + 0.7 * this.now.c.contrast;
     if (h.channel === 'bass') {
-      const up = mix(0.01, 0.09, soft), hold = t + Math.max(up + 0.03, sec * 0.92);
-      end = hold + mix(0.12, 0.4, soft);
-      a.linearRampToValueAtTime(vel, t + up); a.exponentialRampToValueAtTime(vel * 0.55, hold); a.exponentialRampToValueAtTime(0.0001, end);
-      const f = this.#low(300, 1.2, g);
-      f.frequency.setValueAtTime(mix(860, 480, soft) * h.bright, t); f.frequency.exponentialRampToValueAtTime(280 * h.bright, t + 0.35);
-      src = [this.#osc('square', h.hz, t, end + 0.01, f)];
+      pluck(0.004, sec + mix(0.09, 0.16, soft));
+      const f = this.#low(300, 2.2, g);
+      f.frequency.setValueAtTime(mix(2300, 1500, soft) * h.bright, t); f.frequency.exponentialRampToValueAtTime(240, t + mix(0.1, 0.17, soft));
+      src = [this.#osc(soft > 0.6 ? 'triangle' : 'square', h.hz, t, end + 0.01, f)];
     } else if (h.channel === 'arp') {
-      const up = mix(0.004, 0.06, soft);
-      end = t + up + mix(0.16, 0.6, soft) + sec;
-      a.linearRampToValueAtTime(vel, t + up); a.exponentialRampToValueAtTime(0.0001, end);
-      const o = this.#osc('triangle', h.hz * 2 ** (((this.#random() - 0.5) * 5) / 1200), t, end + 0.01, this.#low(2600 * h.bright, 0.5, g));
-      src = [o];
-      // Пёстрая картина звонче: частоту качает её же обертон, поэтому звук остаётся в ряду.
-      const ring = this.now.c.contrast * 1.9;
-      if (ring > 0.15) {
-        const m = this.#gain(0, o.frequency), peak = h.hz * 2 * ring;
-        m.gain.setValueAtTime(peak, t); m.gain.exponentialRampToValueAtTime(peak * 0.03, t + 0.28);
-        src.push(this.#osc('sine', h.hz * 2, t, end + 0.01, m));
-      }
+      pluck(0.002, sec + mix(0.1, 0.24, soft));
+      const o = this.#osc('sine', h.hz, t, end + 0.01, g), m = this.#gain(0, o.frequency), peak = h.hz * 2 * (0.5 + 1.5 * this.now.c.contrast);
+      // Частоту качает свой же обертон: чистый электронный щипок.
+      m.gain.setValueAtTime(peak, t); m.gain.exponentialRampToValueAtTime(peak * 0.02, t + 0.12);
+      src = [o, this.#osc('sine', h.hz * 2, t, end + 0.01, m), ...shine(4, 0.2 * edge, 0.07)];
     } else if (h.channel === 'melody') {
-      // Чистая нота с тихой октавой: стекло, а не свисток.
-      const up = mix(0.008, 0.08, soft);
-      end = t + up + 0.45 + sec;
-      a.linearRampToValueAtTime(vel, t + up); a.exponentialRampToValueAtTime(vel * 0.4, t + up + sec * 0.6); a.exponentialRampToValueAtTime(0.0001, end);
-      src = [this.#osc('sine', h.hz, t, end + 0.01, g), this.#osc('sine', h.hz * 2.001, t, end + 0.01, this.#gain(0.16 * h.bright, g))];
+      // Стекло: чистый тон и два быстро гаснущих призвука.
+      pluck(0.002, sec + mix(0.3, 0.55, soft));
+      src = [this.#osc('sine', h.hz, t, end + 0.01, g), ...shine(3, 0.32 * edge, 0.22), ...shine(6, 0.16 * edge, 0.08)];
     } else if (h.channel === 'chord') {
-      const up = mix(0.25, 0.9, soft), hold = t + Math.max(up + 0.05, sec);
-      end = hold + 1.6;
-      a.linearRampToValueAtTime(vel, t + up); a.linearRampToValueAtTime(vel * 0.8, hold); a.exponentialRampToValueAtTime(0.0001, end);
-      const veil = this.#low(1500 * h.bright, 0.4, g);
+      pluck(0.003, sec + mix(0.16, 0.32, soft));
       // Второй голос тоже из ряда: квинта над чётным обертоном, октава над нечётным.
-      src = [1, Math.round(h.hz / this.now.root) % 2 ? 2 : 1.5].flatMap((k) => [this.#osc('sine', h.hz * k, t, end + 0.01, g), this.#osc('triangle', h.hz * k * 1.0022, t, end + 0.01, veil)]);
+      const top = Math.round(h.hz / this.now.root) % 2 ? 2 : 1.5;
+      src = [this.#osc('triangle', h.hz, t, end + 0.01, g), this.#osc('triangle', h.hz * top, t, end + 0.01, this.#gain(0.7, g)), ...shine(4, 0.22 * edge, 0.12)];
     } else {
       const [f, q, time, level] = DRUM[h.drum], s = this.ctx.createBufferSource(), b = this.ctx.createBiquadFilter();
       end = t + time;
       b.type = 'bandpass'; b.Q.value = q; b.frequency.value = f * (h.drum === 'low' ? 1 : h.bright ** 0.4);
-      a.linearRampToValueAtTime(vel * level, t + mix(0.0015, 0.006, soft)); a.exponentialRampToValueAtTime(0.0001, end);
+      a.linearRampToValueAtTime(vel * level, t + 0.0015); a.exponentialRampToValueAtTime(0.0001, end);
       s.buffer = this.white; s.connect(b).connect(g); s.start(t, this.#random() * 5, time + 0.02);
       src = [s];
     }

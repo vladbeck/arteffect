@@ -24,9 +24,10 @@ const LENGTHS = [
   { bass: 24, arp: 20, melody: 40, chord: 56, rhythm: 12, motif: 28 },
   { bass: 40, arp: 12, melody: 28, chord: 48, rhythm: 20, motif: 44 },
 ];
-const HOLD = { bass: [3, 10], arp: [2, 6], chord: [10, 30], melody: [4, 12], rhythm: [1, 1] };
+/** Всё короткое: тянется только узор, а не звук. */
+const HOLD = { bass: [1.2, 2.6], arp: [1, 2], chord: [1.5, 3], melody: [2, 4], rhythm: [1, 1] };
 /** Сколько громкости даёт нота канала: подобрано по измерениям. */
-const WEIGHT = { bass: 1, arp: 0.35, chord: 0.8, melody: 0.45, rhythm: 0.08 };
+const WEIGHT = { bass: 1, arp: 0.6, chord: 0.9, melody: 0.7, rhythm: 0.08 };
 const DRUMS = ['low', 'tick', 'snap', 'hat'];
 
 /** Жребий: для тех же чисел всегда тот же. */
@@ -64,7 +65,7 @@ export function makeForm(figures) {
     peak: mix(0.68, 0.42, c.contrast), height: mix(0.74, 1, c.contrast),
     twice: c.contrast > 0.6, // пёстрая поднимается два раза
     length: LENGTHS[Math.min(3, Math.floor(c.tilt * 4))],
-    swing: mix(0, 0.3, c.tilt),
+    swing: mix(0, 0.1, c.tilt),
   };
 }
 
@@ -118,9 +119,11 @@ export function makeBar(form, figures, bar, hot = new Set()) {
     }
     put(v, v.at);
     // Мелкие повторяются: чем плотнее картина, тем чаще.
-    if (v.channel === 'chord') return;
-    const more = Math.round((1 - v.big) * (0.4 + 3.2 * c.full) * smooth((e - 0.1) / 0.5)), gap = [3, 5, 6, 7][Math.floor(dice(form.seed, f.id, 5) * 4)];
-    for (let k = 1; k <= more; k++) put(v, v.at + k * gap, { vel: v.vel * 0.62 ** k, len: Math.min(v.len, 3) });
+    const open = smooth((e - 0.05) / 0.45), steady = v.channel === 'bass' || v.channel === 'chord';
+    // Бас и аккорды не тянутся, а повторяются ровной фигурой, как в секвенсоре.
+    const more = Math.round(steady ? (1.5 + 2.5 * c.full) * open : (1 - v.big) * (1 + 3.2 * c.full) * open);
+    const gap = (steady ? [4, 6, 3, 8] : [3, 5, 6, 2])[Math.floor(dice(form.seed, f.id, 5) * 4)];
+    for (let k = 1; k <= more; k++) put(v, v.at + k * gap, { vel: v.vel * (steady ? 0.84 : 0.68) ** k });
   });
 
   // Мотив: пять главных фигур слева направо. Есть у любой картины, даже без треугольников.
@@ -133,19 +136,33 @@ export function makeBar(form, figures, bar, hot = new Set()) {
       // Каждые восемь тактов мотив иной: прямой, зеркальный, наоборот, сдвинутый.
       const y = turn === 1 ? 1 - f.y : f.y, k = turn === 2 ? main.length - 1 - i : i;
       const at = Math.round(((k + 0.45 * f.x) / main.length) * L * 0.72) + (turn === 3 ? 2 : 0);
-      put({ id: f.id, channel: 'melody', L, len: mix(3, 7, c.round), vel: 0.8 * sing, bright: 0.9 + 0.3 * c.light, p: partial(set, late ? RANGE.late : RANGE.motif, clamp(y, 0, 0.999)) }, at);
+      put({ id: f.id, channel: 'melody', L, len: mix(2, 4, c.round), vel: 0.85 * sing, bright: 0.9 + 0.3 * c.light, p: partial(set, late ? RANGE.late : RANGE.motif, clamp(y, 0, 0.999)) }, at);
     });
   }
 
   // Громкость идёт за путём, а не за числом фигур.
   const energy = notes.reduce((s, v) => s + WEIGHT[v.channel] * v.vel ** 2 * v.len, 0) / BAR;
-  const gain = clamp(Math.sqrt((0.035 + 0.4 * e ** 1.3) / Math.max(energy, 0.02)), 0.2, 1.3);
+  const gain = clamp(Math.sqrt((0.03 + 0.24 * e ** 1.3) / Math.max(energy, 0.02)), 0.2, 1.3);
 
   // Пульс: тяжёлая масса бьёт редко и глубоко, россыпь легко и с дробью.
   const heavy = c.mass, every = heavy > 0.72 ? 8 : 4, pulse = [];
   for (let s = 0; s < BAR; s += every) pulse.push({ step: s, vel: mix(0.42, 1, smooth(e * 1.4)) * (s % 8 ? 0.86 : 1) });
-  const ticks = [];
-  if (heavy < 0.5 && e > 0.3) for (let s = 2; s < BAR; s += heavy < 0.25 ? 2 : 4) if (s % 4 || heavy < 0.25) ticks.push({ step: s, vel: (0.5 - heavy) * smooth((e - 0.3) / 0.4) * (s % 4 === 2 ? 1 : 0.45) });
+  // Между ударами: тихая сетка, которую задаёт картина. Россыпь дробит чаще, тяжёлая масса реже.
+  const ticks = [], hit = (step, drum, vel) => { if (vel > 0.02) ticks.push({ step, drum, vel }); };
+  const phrase = Math.floor(bar / 8), wake = (at) => smooth((e - at) / 0.25), quiet = mix(1, 0.7, heavy);
+  // Щелчки: k ударов, разложенных поровну по петле. Петля не равна такту, поэтому узор плывёт.
+  const loop = form.length.rhythm === 16 ? 12 : form.length.rhythm, k = Math.round(mix(0.42, 0.26, heavy) * loop), turn = Math.floor(dice(form.seed, phrase, 7) * loop);
+  for (let s = 0; s < BAR; s++) {
+    const g = (from + s + turn) % loop;
+    if ((g * k) % loop < k) hit(s, 'tick', 0.3 * wake(0.14) * quiet * (g ? 0.7 : 1));
+  }
+  // Тарелочка между долями, с роста. Шестнадцатые шёпотом, только у вершины.
+  for (let s = 2; s < BAR; s += heavy > 0.72 ? 8 : 4) hit(s, 'hat', 0.42 * wake(0.3) * quiet);
+  if (heavy < 0.72) for (let s = 1; s < BAR; s += 2) hit(s, 'hat', 0.16 * wake(0.55) * (0.6 + 0.4 * dice(form.seed, s, 8)));
+  // Сухой ответ в теме: на второй и четвёртой доле, у тяжёлых один раз за такт.
+  for (const s of heavy > 0.72 ? [12] : [4, 12]) hit(s, 'snap', 0.34 * wake(0.5));
+  // Конец каждой восьмитактовой фразы отмечен короткой дробью.
+  if (bar % 8 === 7) [11, 13, 14, 15].forEach((s, i) => hit(s, i % 2 ? 'low' : 'snap', (0.2 + 0.07 * i) * wake(0.2)));
   return {
     way, c, root, trueRoot: root, set, heavy, pulse, ticks, gain, sparse,
     notes: notes.map(({ p, L, at, big, ...v }) => ({ ...v, step: v.step, hz: p ? p * root : 0 })),

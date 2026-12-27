@@ -60,6 +60,9 @@ class Figure {
     this.turn = side * 2.5; this.vturn = side * 60;
   }
 
+  /** Звучит её нота: лёгкий вздох, слабее касания. */
+  sing(vel) { if (!this.held) this.vbump += 0.9 * vel; }
+
   /** Следующая форма. Площадь, угол и место прежние. */
   next() {
     const before = plain({ k: this.kind, w: this.w, h: this.h, flip: this.flip }), area = areaOf(before);
@@ -143,6 +146,12 @@ export class Picture {
       return [{ figure: f, poly, rgb: o.rgb.map((v, i) => Math.round(mix(v, f.color[i], t))) }];
     });
   }
+
+  /** Что от фигуры нужно звуку. x и y от 0 до 1: слева направо и снизу вверх. */
+  voice(f) {
+    return { id: f.index, form: f.form, x: f.tx / this.half[0] / 2 + 0.5, y: 0.5 - f.ty / this.half[1] / 2, area: f.w * f.h, rgb: f.color };
+  }
+  voices() { return this.figures.filter((f) => f.visible).map((f) => this.voice(f)); }
 
   /** Верхняя фигура под пальцем. min: наименьшая область касания. */
   hit(x, y, min) {

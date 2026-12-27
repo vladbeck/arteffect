@@ -2,6 +2,7 @@
 import { PAPER, nearestPigment } from './compose.js';
 import { Motion, Watch, openCamera, photoEye, sheet, visible } from './eye.js';
 import { MAX, Picture } from './picture.js';
+import { Sound } from './sound.js';
 import { Haptics, Touch } from './touch.js';
 
 const BEAT = 60 / 108, STILL = 9, STILL_FOR = 1.5, PALM = 1.5, TILT = 12, TILT_BACK = 9;
@@ -73,6 +74,9 @@ const toField = (x, y) => { const r = stage.getBoundingClientRect(), u = unit();
 
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 let job = 0;
+let sound = null;
+/** Прямо в нажатии: иначе телефон звук не даст. */
+function voice() { if (!sound) { sound = new Sound(); sound.figures = () => picture?.voices() ?? []; if (query.get('loop') === '2') sound.bars = 2; } }
 worker.onmessage = ({ data }) => {
   if (data.id !== job || state !== 'measure') return;
   spent = data.ms;
@@ -97,6 +101,7 @@ function measure() {
 }
 
 function look(failed = false) {
+  sound?.stop();
   if (!failed) failure = '';
   state = 'look'; since = still = 0; picture = frozen = null;
   // Неудача с фото: само оно не изменится, нужно другое.
@@ -108,19 +113,19 @@ function look(failed = false) {
 const homes = new Map();
 const touch = new Touch(stage, {
   find: (x, y, min) => (state === 'picture' && picture.settled ? picture.hit(...toField(x, y), min / unit()) : undefined),
-  press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); },
+  press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); sound.metal.strike(picture.voice(f)); },
   tap(f) { f.held = false; learn('tap'); },
-  double(f) { f.held = false; f.next(); haptics.buzz(18); learn('double'); },
-  move(f, dx, dy) { const [x, y] = homes.get(f), u = unit(); f.tx = x + dx / u; f.ty = y + dy / u; },
-  drop(f) { f.held = false; picture.drop(f); learn('move'); },
-  cancel(f) { f.held = false; picture.drop(f); },
-  fling(f, vx, vy) { f.held = false; picture.throw(f, vx / unit(), vy / unit(), homes.get(f)); haptics.buzz(8); learn('fling'); },
-  hold(f) { f.window = true; haptics.buzz(25); },
+  double(f) { f.held = false; f.next(); haptics.buzz(18); sound.metal.strike(picture.voice(f)); learn('double'); },
+  move(f, dx, dy) { const [x, y] = homes.get(f), u = unit(); f.tx = x + dx / u; f.ty = y + dy / u; sound.metal.bow(picture.voice(f)); },
+  drop(f) { f.held = false; sound.metal.release(f.index); picture.drop(f); learn('move'); },
+  cancel(f) { f.held = false; sound.metal.release(f.index); picture.drop(f); },
+  fling(f, vx, vy) { f.held = false; sound.metal.fling(picture.voice(f), Math.sign(vx)); picture.throw(f, vx / unit(), vy / unit(), homes.get(f)); haptics.buzz(8); learn('fling'); },
+  hold(f) { f.window = true; sound.metal.bow(picture.voice(f)); haptics.buzz(25); },
   release(f, taken) {
-    f.held = false; f.window = false;
+    f.held = false; f.window = false; sound.metal.release(f.index);
     picture.drop(f);
     if (!taken) return;
-    f.dye(sample(f)); f.kick(1); haptics.buzz(18); learn('hold');
+    f.dye(sample(f)); f.kick(1); haptics.buzz(18); sound.metal.strike(picture.voice(f), 0.7); learn('hold');
   },
 });
 
@@ -162,6 +167,8 @@ function think(dt) {
   if (state === 'picture') {
     picture.step(dt);
     if (!picture.settled) return;
+    if (!sound.playing) sound.start();
+    sing();
     touch.update();
     // Наклон: по одному элементу на долю.
     const lean = mac ? keyLean : motion.lean - level;
@@ -170,15 +177,20 @@ function think(dt) {
     tilting = touch.active || shut ? 0 : want;
     if (tilting && (beat -= dt) <= 0) {
       beat = BEAT;
-      if (tilting > 0 ? picture.add() : picture.remove()) { haptics.buzz(8); learn(tilting > 0 ? 'more' : 'less'); }
+      const changed = tilting > 0 ? picture.add() : picture.remove();
+      if (changed) {
+        if (tilting > 0) sound.enter(changed.index);
+        haptics.buzz(8); learn(tilting > 0 ? 'more' : 'less');
+      }
     }
     palm = shut && !touch.active ? palm + dt : 0;
     if (palm >= PALM) {
-      state = 'done'; tilting = 0; learn('palm'); haptics.buzz([20, 60, 20]);
+      state = 'done'; tilting = 0; sound.calm(true); learn('palm'); haptics.buzz([20, 60, 20]);
       picture.figures.forEach((f, i) => f.visible && f.kick(i % 2 ? -0.4 : 0.4));
     }
-  } else if (state === 'done') picture.step(dt);
+  } else if (state === 'done') { picture.step(dt); sing(); }
 }
+function sing() { for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
 
 function paint() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -225,11 +237,11 @@ requestAnimationFrame(frame);
 
 // ---------- Вход ----------
 
-$('again').onclick = () => { if (mac) { state = 'start'; picture = null; $('start').hidden = false; $('note').textContent = ''; } else look(); };
+$('again').onclick = () => { if (mac) { sound.stop(); state = 'start'; picture = null; $('start').hidden = false; $('note').textContent = ''; } else look(); };
 
 if (mac) {
   document.body.classList.add('mac');
-  const begin = (bitmap) => { eye = photoEye(bitmap); $('start').hidden = true; look(); };
+  const begin = (bitmap) => { voice(); eye = photoEye(bitmap); $('start').hidden = true; look(); };
   $('tap').hidden = true; $('pick').hidden = false;
   $('file').onchange = async (e) => {
     const f = e.target.files[0];
@@ -262,6 +274,7 @@ if (mac) {
     if (busy) return;
     busy = true;
     // Оба запроса до первого await: iOS требует, чтобы они шли прямо из нажатия.
+    voice();
     const sensors = motion.ask(), camera = openCamera(video);
     try {
       eye = await camera;
@@ -274,4 +287,4 @@ if (mac) {
     busy = false;
   };
 }
-if (query.has('debug')) { $('debug').hidden = false; window.sup = { motion, watch, learned, get state() { return state; }, get picture() { return picture; }, get fps() { return fps; }, tilt: (v) => (keyLean = v) }; }
+if (query.has('debug')) { $('debug').hidden = false; window.sup = { get sound() { return sound; }, motion, watch, learned, get state() { return state; }, get picture() { return picture; }, get fps() { return fps; }, tilt: (v) => (keyLean = v) }; }

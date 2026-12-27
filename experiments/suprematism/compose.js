@@ -52,6 +52,17 @@ function pigment([L, a, b], used) {
   return NAMES[best];
 }
 
+/** Ближайший пигмент к среднему цвету окна, 0–255. */
+export const nearestPigment = (r, g, b) => pigment(toLab(...[r, g, b].map((v) => clamp(Math.round(v), 0, 255))), {});
+
+/** Обратно в цвет экрана: таким фигура вырастает из предмета. */
+function toRgb([L, a, b]) {
+  const y = (L + 16) / 116, inv = (t) => (t > 0.206893 ? t ** 3 : (t - 16 / 116) / 7.787);
+  const X = inv(y + a / 500) * 0.95047, Y = inv(y), Z = inv(y - b / 200) * 1.08883;
+  return [3.240479 * X - 1.53715 * Y - 0.498535 * Z, -0.969256 * X + 1.875992 * Y + 0.041556 * Z, 0.055648 * X - 0.204043 * Y + 1.057311 * Z]
+    .map((v) => Math.round(255 * clamp(v > 0.0031308 ? 1.055 * v ** (1 / 2.4) - 0.055 : 12.92 * v, 0, 1)));
+}
+
 // ---------- Подготовка кадра ----------
 
 /** Уменьшение усреднением по площади. */
@@ -493,11 +504,12 @@ function pick(rgb, W, H) {
   // Линии: три самых длинных края возле главного, не рядом друг с другом.
   const lines = [];
   edgeLines(f, W, H, S * 0.17, 7)
-    .map((l) => ({ ...l, s: l.len * sal[clamp(Math.floor(l.y), 0, H - 1) * W + clamp(Math.floor(l.x), 0, W - 1)] }))
+    .map((l) => ({ ...l, p: clamp(Math.floor(l.y), 0, H - 1) * W + clamp(Math.floor(l.x), 0, W - 1) }))
+    .map((l) => ({ ...l, s: l.len * sal[l.p] }))
     .sort((a, b) => b.s - a.s)
     .forEach((l) => {
       if (lines.length < 3 && lines.every((p) => Math.hypot(l.x - p.x, l.y - p.y) > S * 0.12))
-        lines.push({ k: 'line', x: l.x, y: l.y, w: Math.min(l.len * 1.15, S * 0.5), h: S * 0.011, a: l.a });
+        lines.push({ k: 'line', x: l.x, y: l.y, w: Math.min(l.len * 1.15, S * 0.5), h: S * 0.011, a: l.a, lab: [...lab.subarray(l.p * 3, l.p * 3 + 3)] });
     });
   return { rest: out, lines };
 }
@@ -530,8 +542,8 @@ function arrange({ rest, lines }, W, H) {
       k: o.k, x: x * c - y * s, y: x * s + y * c, w, h, flip: !!o.flip,
       a: o.a - (mod(o.a - axis + 45, 90) - 45) * 0.88 + turn,
       color: line ? ['black', 'maroon', 'black'][i % 3] : pigment(o.lab, used),
-      // Откуда фигура взялась в кадре: пригодится для перехода.
-      from: { x, y, w: o.w / S, h: o.h / S, a: o.a },
+      // Откуда фигура взялась в кадре и какого цвета там: для перехода.
+      from: { x, y, w: o.w / S, h: o.h / S, a: o.a, rgb: toRgb(o.lab) },
     };
   });
 

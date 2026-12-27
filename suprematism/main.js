@@ -3,6 +3,7 @@ import { PAPER, nearestPigment } from './compose.js';
 import { Motion, Watch, openCamera, photoEye, sheet, visible } from './eye.js';
 import { MAX, Picture } from './picture.js';
 import { Sound } from './sound.js';
+import { Sound as OldSound } from './old-sound.js';
 import { Haptics, Touch } from './touch.js';
 
 const BEAT = 60 / 108, STILL = 9, STILL_FOR = 1.5, PALM = 1.5, TILT = 12, TILT_BACK = 9;
@@ -76,7 +77,7 @@ const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'modu
 let job = 0;
 let sound = null;
 /** Прямо в нажатии: иначе телефон звук не даст. */
-function voice() { if (!sound) { sound = new Sound(); sound.figures = () => picture?.voices() ?? []; } }
+function voice() { if (!sound) { sound = query.get('music') === '1' ? new OldSound() : new Sound(); sound.figures = () => picture?.voices() ?? []; } }
 worker.onmessage = ({ data }) => {
   if (data.id !== job || state !== 'measure') return;
   spent = data.ms;
@@ -113,7 +114,7 @@ function look(failed = false) {
 const homes = new Map();
 const touch = new Touch(stage, {
   find: (x, y, min) => (state === 'picture' && picture.settled ? picture.hit(...toField(x, y), min / unit()) : undefined),
-  press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); sound.metal.strike(picture.voice(f)); },
+  press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); sound.metal.strike(picture.voice(f)); sound.spot?.(f.index); },
   tap(f) { f.held = false; learn('tap'); },
   double(f) { f.held = false; f.next(); haptics.buzz(18); sound.metal.strike(picture.voice(f)); learn('double'); },
   move(f, dx, dy) { const [x, y] = homes.get(f), u = unit(); f.tx = x + dx / u; f.ty = y + dy / u; sound.metal.bow(picture.voice(f)); },
@@ -190,7 +191,7 @@ function think(dt) {
     }
   } else if (state === 'done') { picture.step(dt); sing(); }
 }
-function sing() { for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
+function sing() { picture.breathe(sound.breath?.() ?? 0); for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
 
 function paint() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -231,7 +232,7 @@ function frame(now) {
   document.body.dataset.state = state;
   document.body.classList.toggle('white', (picture?.white ?? 0) > 0.5);
   $('again').hidden = state !== 'done';
-  if (query.has('debug')) $('debug').textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}`;
+  if (query.has('debug')) $('debug').textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}${sound?.now ? `, такт ${sound.now.bar} из ${sound.form.bars}, ${sound.now.way.part}, сила ${sound.now.way.e.toFixed(2)}` : ''}`;
 }
 requestAnimationFrame(frame);
 

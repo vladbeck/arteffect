@@ -1,92 +1,153 @@
-// Картина -> ноты. Звука здесь нет, только что и когда играть. Одна картина и один круг: всегда одни ноты.
+// Картина -> музыка: обертоны одного корня, узоры разной длины и долгий путь по кругу. Звука здесь нет.
+import { character } from './character.js';
 
-export const TEMPO = 108, BAR = 16, BARS = 2;
-export const SIX = 60 / TEMPO / 4;
-export const CHANNEL = { rect: 'bass', strip: 'arp', line: 'rhythm', circle: 'chord', half: 'chord', tri: 'melody' };
-
-const MINOR = [0, 3, 5, 7, 10], MAJOR = [0, 2, 4, 7, 9], ROOT = 62;
+export const TEMPO = 108, BAR = 16, SIX = 60 / TEMPO / 4;
+const CHANNEL = { rect: 'bass', strip: 'arp', line: 'rhythm', circle: 'chord', half: 'chord', tri: 'melody' };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-/** Ступень пентатоники от ре. */
-export function degree(d, major) {
-  const o = Math.floor(d / 5);
-  return ROOT + 12 * o + (major ? MAJOR : MINOR)[d - o * 5];
-}
-
-/** Нижняя и верхняя ступень канала: низ и верх экрана. */
-const RANGE = { bass: [-10, -2], arp: [-1, 8], chord: [-4, 3], melody: [4, 11] };
-/** Длина в шестнадцатых: у самой мелкой и у самой крупной фигуры. */
-const LENGTH = { bass: [3, 12], arp: [3, 9], chord: [8, 28], melody: [4, 14], rhythm: [1, 1] };
-/** Насколько громкой выходит нота канала такой же силы: подобрано по измерениям. */
+/** Какие обертоны берёт картина: от холодной, терпкой, к тёплой, ясной. */
+const SETS = [
+  [2, 3, 4, 6, 7, 8, 11, 12, 13, 14, 16, 18, 21, 22, 24, 28],
+  [2, 3, 4, 6, 7, 8, 9, 12, 14, 16, 18, 21, 24, 28],
+  [2, 3, 4, 6, 8, 9, 10, 12, 14, 16, 18, 20, 24, 27],
+  [2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 30],
+];
+/** Обертоны тянущегося корня. */
+export const DRONE = [[1, 2, 3, 4, 7, 11], [1, 2, 3, 4, 7, 9], [1, 2, 3, 4, 6, 9], [1, 2, 3, 4, 5, 9]];
+const RANGE = { bass: [3, 7], chord: [4, 12], arp: [8, 24], melody: [12, 30], motif: [8, 18], late: [12, 24] };
+/** Длины петель в шестнадцатых: узоры сдвигаются друг против друга. */
+const LENGTHS = [
+  { bass: 32, arp: 24, melody: 48, chord: 64, rhythm: 16, motif: 32 },
+  { bass: 32, arp: 28, melody: 40, chord: 48, rhythm: 16, motif: 36 },
+  { bass: 24, arp: 20, melody: 40, chord: 56, rhythm: 12, motif: 28 },
+  { bass: 40, arp: 12, melody: 28, chord: 48, rhythm: 20, motif: 44 },
+];
+const HOLD = { bass: [3, 10], arp: [2, 6], chord: [10, 30], melody: [4, 12], rhythm: [1, 1] };
+/** Сколько громкости даёт нота канала: подобрано по измерениям. */
 const WEIGHT = { bass: 1, arp: 0.35, chord: 0.8, melody: 0.45, rhythm: 0.08 };
 const DRUMS = ['low', 'tick', 'snap', 'hat'];
 
-const light = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-/** Больше нуля: тёплый. Чёрный и серый около нуля. */
-const warmth = ([r, , b]) => (r - b) / 255;
-
-function average(list) {
-  const sum = list.reduce((s, f) => s + f.area, 0) || 1;
-  return [0, 1, 2].map((k) => list.reduce((s, f) => s + f.rgb[k] * f.area, 0) / sum);
-}
-
-/** Жребий, который для одной фигуры и круга всегда одинаков. */
-function dice(id, round, n) {
-  let s = (id + 1) * 7919 + (round + 1) * 104729 + n * 1299709;
-  for (let i = 0; i < 3; i++) s = (s * 16807 + 11) % 2147483647;
+/** Жребий: для тех же чисел всегда тот же. */
+function dice(...n) {
+  let s = 17;
+  for (const v of n) s = ((s + v + 1) * 48271 + 11) % 2147483647;
+  s = (s * 16807) % 2147483647;
   return s / 2147483647;
 }
 
-/** Общий лад: по средней всей картины. */
-export const isMajor = (figures) => warmth(average(figures)) > 0.33;
+export const setOf = (c) => Math.min(3, Math.floor(c.warm * 4));
+/** Корень: от си у тёмных картин до соль у светлых, в герцах. */
+export const rootOf = (c) => 440 * 2 ** ((23 + Math.round(c.light * 8) - 69) / 12);
 
-/**
- * figures: { id, form, x, y, area, rgb }, где x и y от 0 до 1: слева направо и снизу вверх.
- * -> { major, gain, notes: { id, channel, step, notes, drum, len, vel, bright } }
- */
-export function makeScore(figures, round = 0, bars = BARS) {
-  const STEPS = BAR * bars;
-  if (!figures.length) return { major: false, gain: 1, notes: [] };
-  const major = isMajor(figures), notes = [];
-  for (const channel of ['bass', 'arp', 'rhythm', 'chord', 'melody']) {
-    const own = figures.filter((f) => CHANNEL[f.form] === channel);
-    if (!own.length) continue;
-    const mood = average(own), L = light(mood), warm = warmth(mood);
-    // Тёплый ярче, холодный мягче, тёмный глуше и ниже.
-    const bright = clamp(0.62 + L * 0.6 + warm * 0.35, 0.45, 1.5), down = L < 0.2 ? 2 : 0;
-    const spread = own.length < 2 ? 0 : own.reduce((s, f) => s + Math.hypot(...f.rgb.map((v, k) => v - mood[k])), 0) / own.length;
-    const lively = clamp((spread - 25) / 110, 0, 1) * 0.6;
+/** Нота по высоте на экране: номер обертона. */
+function partial(set, [lo, hi], y) {
+  const own = SETS[set].filter((p) => p >= lo && p <= hi);
+  return own[clamp(Math.floor(y * own.length), 0, own.length - 1)];
+}
 
-    const list = own.map((f) => {
-      const big = clamp((Math.sqrt(f.area) - 0.03) / 0.26, 0, 1), [lo, hi] = RANGE[channel] ?? [0, 3], up = clamp(f.y, 0, 1);
-      const [short, long] = LENGTH[channel];
-      const n = { id: f.id, channel, step: clamp(Math.floor(f.x * STEPS), 0, STEPS - 1), len: mix(short, long, big), vel: mix(0.55, 1, big), bright, d: Math.round(mix(lo, hi, up)) - down };
-      if (channel === 'rhythm') n.drum = DRUMS[clamp(Math.floor(up * 4), 0, 3)];
-      n.voices = channel !== 'chord' ? [0] : f.form === 'circle' ? [0, 2, 4] : [0, 3];
-      return n;
-    }).sort((a, b) => a.step - b.step || a.d - b.d);
+/** Металл в том же ряду. from: ступень из metal.js. */
+export function metalPitch(c, from, k) {
+  const base = { 10: 14, [-5]: 4, 5: 12, [-2]: 6 }[from], own = SETS[setOf(c)].filter((p) => p >= base);
+  return rootOf(c) * own[Math.min(k, own.length - 1)];
+}
 
-    // Пёстрый канал живёт: в новом круге часть нот соседние или с тихим повтором.
-    const extra = [];
-    if (lively && round) for (const n of list) {
-      if (dice(n.id, round, 0) > lively) continue;
-      if (dice(n.id, round, 1) < 0.5 && !n.drum) n.d += dice(n.id, round, 2) < 0.5 ? -1 : 1;
-      else if (channel !== 'chord') extra.push({ ...n, step: (n.step + 3) % STEPS, vel: n.vel * 0.55, len: Math.min(n.len, 3), again: true });
+/** Путь: задаётся картиной один раз, от правок не прыгает. */
+export function makeForm(figures) {
+  const c = character(figures);
+  const seed = Math.floor(figures.reduce((s, f) => s + f.x * 7919 + f.y * 104729 + f.area * 1299709, 0));
+  const long = clamp((1 - c.contrast) * 0.65 + dice(seed, 1) * 0.35, 0, 1);
+  return {
+    seed, first: c,
+    bars: 52 + 4 * Math.round(long * 6), // от 1:56 до 2:49
+    peak: mix(0.68, 0.42, c.contrast), height: mix(0.74, 1, c.contrast),
+    twice: c.contrast > 0.6, // пёстрая поднимается два раза
+    length: LENGTHS[Math.min(3, Math.floor(c.tilt * 4))],
+    swing: mix(0, 0.3, c.tilt),
+  };
+}
+
+/** Где мы на пути: сила от 0 до 1 и название части. */
+export function journey(form, bar) {
+  const round = Math.floor(bar / form.bars), p = (bar % form.bars) / form.bars;
+  const hill = (top, from, to) => (p < top ? smooth((p - from) / (top - from)) : smooth((to - p) / (to - top)));
+  const e = form.height * (form.twice ? Math.max(hill(form.peak * 0.85, 0.04, 0.72) * 0.86, hill(0.76, 0.48, 0.98)) : hill(form.peak, 0.04, 0.97));
+  const top = form.twice ? 0.76 : form.peak;
+  const part = e < 0.16 ? (p < 0.5 ? 'вступление' : 'возврат') : p > top + 0.04 ? (e > 0.4 ? 'развитие' : 'возврат') : e > 0.6 ? 'тема' : 'рост';
+  return { round, p, e: 0.04 + 0.96 * e, part };
+}
+
+/** Собственная нота фигуры. */
+function voice(form, c, f, n) {
+  const channel = CHANNEL[f.form], big = clamp((Math.sqrt(f.area) - 0.03) / 0.26, 0, 1), L = form.length[channel];
+  const note = {
+    id: f.id, channel, L, at: clamp(Math.floor(f.x * L), 0, L - 1), big,
+    len: mix(...HOLD[channel], big) * (n > 9 ? 0.85 : 1), vel: mix(0.6, 1, big), bright: clamp(0.7 + 0.5 * c.light + 0.25 * c.warm, 0.6, 1.4),
+  };
+  if (channel === 'rhythm') note.drum = DRUMS[clamp(Math.floor(f.y * 4), 0, 3)];
+  else note.p = partial(setOf(c), RANGE[channel], clamp(f.y, 0, 0.999));
+  return note;
+}
+export function ownNote(form, figures, id) {
+  const f = figures.find((g) => g.id === id), c = character(figures);
+  if (!f) return null;
+  const { p, len, ...n } = voice(form, c, f, figures.length);
+  return { ...n, len: Math.min(len, 6), hz: p ? p * rootOf(c) : 0 };
+}
+
+/** Такт номер bar. hot: фигуры, которых недавно касались. */
+export function makeBar(form, figures, bar, hot = new Set()) {
+  const c = character(figures), way = journey(form, bar), { e, round, part } = way, root = rootOf(c), set = setOf(c);
+  const from = bar * BAR, notes = [], n = figures.length, sparse = 1 - c.full;
+  // Порядок вступления: суть, потом подробности. Начинают каждый круг другие две из четырёх главных.
+  const order = [...figures].sort((a, b) => a.id - b.id), lead = Math.floor(dice(form.seed, round, 2) * Math.min(4, n));
+  order.unshift(...order.splice(lead, 1));
+
+  const put = (v, step, extra) => { const k = (((step - from) % v.L) + v.L) % v.L; for (let s = k; s < BAR; s += v.L) notes.push({ ...v, step: s, ...extra }); };
+  order.forEach((f, i) => {
+    const gate = i < 2 ? -0.12 : 0.08 + (0.56 * (i - 1)) / Math.max(1, n - 1);
+    const level = Math.max(clamp((e - gate) / 0.14, 0, 1), hot.has(f.id) ? 1 : 0) * (hot.has(f.id) ? 1.3 : 1);
+    if (level <= 0.02) return;
+    const v = voice(form, c, f, n), cycle = Math.floor(from / v.L);
+    v.vel *= level;
+    // Напряжённая картина чаще меняет ноты между повторами.
+    if (v.p && dice(form.seed, f.id, cycle, 3) < 0.05 + 0.3 * c.contrast) {
+      const own = SETS[set].filter((p) => p >= RANGE[v.channel][0] && p <= RANGE[v.channel][1]), k = own.indexOf(v.p);
+      v.p = own[clamp(k + (dice(form.seed, f.id, cycle, 4) < 0.5 ? -1 : 1), 0, own.length - 1)];
     }
-    list.push(...extra);
-    list.sort((a, b) => a.step - b.step || a.d - b.d);
+    put(v, v.at);
+    // Мелкие повторяются: чем плотнее картина, тем чаще.
+    if (v.channel === 'chord') return;
+    const more = Math.round((1 - v.big) * (0.4 + 3.2 * c.full) * smooth((e - 0.1) / 0.5)), gap = [3, 5, 6, 7][Math.floor(dice(form.seed, f.id, 5) * 4)];
+    for (let k = 1; k <= more; k++) put(v, v.at + k * gap, { vel: v.vel * 0.62 ** k, len: Math.min(v.len, 3) });
+  });
 
-    // Бас одноголосный: ноты не ложатся друг на друга и не гудят.
-    if (channel === 'bass') {
-      const taken = new Set();
-      for (const n of list) { while (taken.has(n.step)) n.step = (n.step + 1) % STEPS; taken.add(n.step); }
-      list.sort((a, b) => a.step - b.step);
-      list.forEach((n, i) => { const next = i + 1 < list.length ? list[i + 1].step : list[0].step + STEPS; n.len = Math.max(1, Math.min(n.len, next - n.step)); });
-    }
-    for (const { d, voices, ...n } of list) notes.push({ ...n, notes: n.drum ? [] : voices.map((v) => degree(d + v, major)) });
+  // Мотив: пять главных фигур слева направо. Есть у любой картины, даже без треугольников.
+  const sing = smooth((e - 0.5) / 0.22);
+  if (sing > 0.02 && n) {
+    const late = part === 'развитие', L = form.length.motif, turn = (round + Math.floor(bar / 8)) % 4;
+    const main = [...figures].filter((f) => f.form !== 'line').sort((a, b) => b.area - a.area).slice(0, 5).sort((a, b) => a.x - b.x);
+    main.forEach((f, i) => {
+      if (late && dice(form.seed, f.id, Math.floor(bar / 4), 6) < 0.35) return;
+      // Каждые восемь тактов мотив иной: прямой, зеркальный, наоборот, сдвинутый.
+      const y = turn === 1 ? 1 - f.y : f.y, k = turn === 2 ? main.length - 1 - i : i;
+      const at = Math.round(((k + 0.45 * f.x) / main.length) * L * 0.72) + (turn === 3 ? 2 : 0);
+      put({ id: f.id, channel: 'melody', L, len: mix(3, 7, c.round), vel: 0.8 * sing, bright: 0.9 + 0.3 * c.light, p: partial(set, late ? RANGE.late : RANGE.motif, clamp(y, 0, 0.999)) }, at);
+    });
   }
-  // Громкость не растёт с числом фигур.
-  const energy = notes.reduce((s, n) => s + WEIGHT[n.channel] * n.vel ** 2 * n.len, 0) / STEPS;
-  return { major, gain: clamp(Math.sqrt(0.42 / Math.max(energy, 0.01)), 0.45, 1.7), notes };
+
+  // Громкость идёт за путём, а не за числом фигур.
+  const energy = notes.reduce((s, v) => s + WEIGHT[v.channel] * v.vel ** 2 * v.len, 0) / BAR;
+  const gain = clamp(Math.sqrt((0.035 + 0.4 * e ** 1.3) / Math.max(energy, 0.02)), 0.2, 1.3);
+
+  // Пульс: тяжёлая масса бьёт редко и глубоко, россыпь легко и с дробью.
+  const heavy = c.mass, every = heavy > 0.72 ? 8 : 4, pulse = [];
+  for (let s = 0; s < BAR; s += every) pulse.push({ step: s, vel: mix(0.42, 1, smooth(e * 1.4)) * (s % 8 ? 0.86 : 1) });
+  const ticks = [];
+  if (heavy < 0.5 && e > 0.3) for (let s = 2; s < BAR; s += heavy < 0.25 ? 2 : 4) if (s % 4 || heavy < 0.25) ticks.push({ step: s, vel: (0.5 - heavy) * smooth((e - 0.3) / 0.4) * (s % 4 === 2 ? 1 : 0.45) });
+  return {
+    way, c, root, trueRoot: root, set, heavy, pulse, ticks, gain, sparse,
+    notes: notes.map(({ p, L, at, big, ...v }) => ({ ...v, step: v.step, hz: p ? p * root : 0 })),
+  };
 }

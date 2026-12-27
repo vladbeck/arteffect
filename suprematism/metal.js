@@ -1,5 +1,5 @@
 // Металл под пальцем: отдельно от музыки, без такта, но в её ладу. Скопировано из игры.
-import { degree } from './score.js';
+import { degree } from './old-score.js';
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 /** from: нижняя из пяти ступеней; modes: доля частоты, сила, затухание; доли не целые, поэтому это металл. */
@@ -19,6 +19,8 @@ ALLOYS.half = ALLOYS.circle;
 /** У каждой фигуры звучит один удар: новый глушит прежний, как рука на металле. */
 export class Metal {
   major = false;
+  /** Своя настройка вместо пентатоники: (нижняя ступень, номер 0–4) -> герцы. */
+  tune = null;
   onStrike = null;
   #ringing = new Map(); #bowed = new Map();
 
@@ -79,7 +81,7 @@ export class Metal {
     n.buffer = this.white; n.connect(b); n.start(t, Math.random() * 4, 0.5);
   }
 
-  #pitch(a, y) { return hz(degree(a.from + Math.min(4, Math.max(0, Math.floor(y * 5))), this.major)); }
+  #pitch(a, y) { const k = Math.min(4, Math.max(0, Math.floor(y * 5))); return this.tune ? this.tune(a.from, k) : hz(degree(a.from + k, this.major)); }
 
   #make(a, f, t, bow, force) {
     const out = this.#gain(a.level * force, null), pan = this.ctx.createStereoPanner(), ring = { out, src: [] };

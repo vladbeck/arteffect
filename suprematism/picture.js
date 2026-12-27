@@ -49,6 +49,7 @@ class Figure {
     this.visible = index < START;
     this.show = 0; this.held = false; this.window = false; this.flying = false;
     this.bump = this.vbump = this.turn = this.vturn = 0;
+    this.breath = 0;
     this.morph = null;
   }
 
@@ -90,7 +91,7 @@ class Figure {
   }
 
   outline(grow = 0) {
-    const s = Math.max(0, this.show * (1 + this.bump)), a = this.a + this.turn;
+    const s = Math.max(0, this.show * (1 + this.bump + this.breath)), a = this.a + this.turn;
     if (this.morph) {
       const t = inOut(this.morph.t), { from, to } = this.morph, r = (a * Math.PI) / 180;
       return from.map((f, i) => { const d = mix(f, to[i], t) * s, q = (i / 96) * 2 * Math.PI + r; return [this.x + d * Math.cos(q), this.y + d * Math.sin(q)]; });
@@ -147,9 +148,15 @@ export class Picture {
     });
   }
 
+  /** Самая большая фигура едва заметно дышит вместе с пульсом. */
+  breathe(v) {
+    const big = this.figures.reduce((b, f) => (f.visible && (!b || f.w * f.h > b.w * b.h) ? f : b), null);
+    for (const f of this.figures) f.breath = f === big ? 0.022 * v : 0;
+  }
+
   /** Что от фигуры нужно звуку. x и y от 0 до 1: слева направо и снизу вверх. */
   voice(f) {
-    return { id: f.index, form: f.form, x: f.tx / this.half[0] / 2 + 0.5, y: 0.5 - f.ty / this.half[1] / 2, area: f.w * f.h, rgb: f.color };
+    return { id: f.index, form: f.form, x: f.tx / this.half[0] / 2 + 0.5, y: 0.5 - f.ty / this.half[1] / 2, area: f.w * f.h, rgb: f.color, a: f.a };
   }
   voices() { return this.figures.filter((f) => f.visible).map((f) => this.voice(f)); }
 

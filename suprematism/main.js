@@ -76,7 +76,7 @@ const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'modu
 let job = 0;
 let sound = null;
 /** Прямо в нажатии: иначе телефон звук не даст. */
-function voice() { if (!sound) { sound = new Sound(); sound.figures = () => picture?.voices() ?? []; if (query.get('loop') === '2') sound.bars = 2; } }
+function voice() { if (!sound) { sound = new Sound(); sound.figures = () => picture?.voices() ?? []; } }
 worker.onmessage = ({ data }) => {
   if (data.id !== job || state !== 'measure') return;
   spent = data.ms;

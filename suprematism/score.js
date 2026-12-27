@@ -1,6 +1,6 @@
 // Картина -> ноты. Звука здесь нет, только что и когда играть. Одна картина и один круг: всегда одни ноты.
 
-export const TEMPO = 108, BAR = 16, BARS = 4;
+export const TEMPO = 108, BAR = 16, BARS = 2;
 export const SIX = 60 / TEMPO / 4;
 export const CHANNEL = { rect: 'bass', strip: 'arp', line: 'rhythm', circle: 'chord', half: 'chord', tri: 'melody' };
 

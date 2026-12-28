@@ -1,12 +1,14 @@
 // Ход эксперимента: смотрим, замер, картина, ладонь.
 import { PAPER, nearestPigment } from './compose.js';
 import { Motion, Watch, openCamera, photoEye, sheet, visible } from './eye.js';
+import { Hang, lookAt } from './hang.js';
 import { MAX, Picture } from './picture.js';
 import { Sound } from './sound.js';
 import { Sound as OldSound } from './old-sound.js';
 import { Haptics, Touch } from './touch.js';
+import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, STILL_FOR = 1.5, PALM = 1.5, TILT = 12, TILT_BACK = 9;
+const BEAT = 60 / 108, STILL = 9, STILL_FOR = 1.5, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 1, MORE = 20, LENS = Math.tan(Math.PI / 6);
 const SAMPLES = ['pagoda', 'cup', 'rocket', 'cat', 'dahlia', 'x-parrot', 'x-cactus', 'x-guitar', 'x-nest', 'x-poppy', 'x-penguin'];
 const query = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -14,8 +16,9 @@ const stage = $('stage'), video = $('video'), view = $('view'), ctx = view.getCo
 const mac = query.has('photo') || (matchMedia('(hover: hover) and (pointer: fine)').matches && !navigator.maxTouchPoints);
 
 let W = 1, H = 1, dpr = 1;
-let state = 'start'; // start, look, measure, picture, done
-let eye = null, picture = null, frozen = null;
+let state = 'start'; // start, look, measure, picture, done, space
+let eye = null, picture = null, frozen = null, hang = null, view3d = null, rest = 0;
+const gaze = { yaw: 0, pitch: 0 }; // куда смотрит мышь на Mac
 let since = 0, still = 0, palm = 0, beat = 0, tilting = 0, level = 0, keyLean = 0, keyPalm = false, spent = 0;
 const motion = new Motion(), watch = new Watch(), haptics = new Haptics($('pads'), MAX), probe = sheet(48, 48, true);
 
@@ -25,6 +28,7 @@ const HINTS = [
   ['tap', 'Коснитесь фигуры'],
   ['move', 'Потяните её'],
   ['double', 'Коснитесь дважды'],
+  ['turn', mac ? 'Крутите колесо над фигурой' : 'Держите фигуру и поверните вторым пальцем'],
   ['more', mac ? 'Держите стрелку вправо' : 'Наклоните телефон вправо'],
   ['less', mac ? 'Держите стрелку влево' : 'Наклоните телефон влево'],
   ['fling', 'Смахните фигуру'],
@@ -104,22 +108,37 @@ function measure() {
 function look(failed = false) {
   sound?.stop();
   if (!failed) failure = '';
-  state = 'look'; since = still = 0; picture = frozen = null;
+  state = 'look'; since = still = 0; picture = frozen = hang = null;
   // Неудача с фото: само оно не изменится, нужно другое.
   if (failed && mac) { $('start').hidden = false; state = 'start'; $('note').textContent = 'Здесь мало форм. Выберите другое фото.'; }
 }
 
 // ---------- Жесты ----------
 
-const homes = new Map();
+const homes = new Map(), angles = new Map();
+let wheeled = 0;
 const touch = new Touch(stage, {
   find: (x, y, min) => (state === 'picture' && picture.settled ? picture.hit(...toField(x, y), min / unit()) : undefined),
   press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); sound.metal.strike(picture.voice(f)); sound.spot?.(f.index); },
   tap(f) { f.held = false; learn('tap'); },
   double(f) { f.held = false; f.next(); haptics.buzz(18); sound.metal.strike(picture.voice(f)); learn('double'); },
   move(f, dx, dy) { const [x, y] = homes.get(f), u = unit(); f.tx = x + dx / u; f.ty = y + dy / u; sound.metal.bow(picture.voice(f)); },
-  drop(f) { f.held = false; sound.metal.release(f.index); picture.drop(f); learn('move'); },
-  cancel(f) { f.held = false; sound.metal.release(f.index); picture.drop(f); },
+  twist(f, d) {
+    if (!angles.has(f)) angles.set(f, f.ta);
+    if (picture.twist(f, angles.get(f) + d)) haptics.buzz(8);
+    sound.metal.bow(picture.voice(f));
+    if (Math.abs(d) > 8) learn('turn');
+  },
+  // Колесо копит угол, пока крутят без долгих пауз: иначе с оси не сойти.
+  wheel(f, d) {
+    const now = performance.now();
+    if (now - wheeled > 500 || wheel.f !== f) Object.assign(wheel, { f, sum: 0, from: f.ta });
+    wheeled = now; wheel.sum += Math.max(-60, Math.min(60, d)) * 0.12;
+    if (picture.twist(f, wheel.from + wheel.sum)) haptics.buzz(8);
+    learn('turn');
+  },
+  drop(f) { f.held = false; angles.delete(f); sound.metal.release(f.index); picture.drop(f); learn('move'); },
+  cancel(f) { f.held = false; angles.delete(f); sound.metal.release(f.index); picture.drop(f); },
   fling(f, vx, vy) { f.held = false; sound.metal.fling(picture.voice(f), Math.sign(vx)); picture.throw(f, vx / unit(), vy / unit(), homes.get(f)); haptics.buzz(8); learn('fling'); },
   hold(f) { f.window = true; sound.metal.bow(picture.voice(f)); haptics.buzz(25); },
   release(f, taken) {
@@ -129,6 +148,8 @@ const touch = new Touch(stage, {
     f.dye(sample(f)); f.kick(1); haptics.buzz(18); sound.metal.strike(picture.voice(f), 0.7); learn('hold');
   },
 });
+
+const wheel = {};
 
 /** Средний цвет окна, притянутый к пигменту. */
 function sample(f) {
@@ -186,18 +207,83 @@ function think(dt) {
     }
     palm = shut && !touch.active ? palm + dt : 0;
     if (palm >= PALM) {
-      state = 'done'; tilting = 0; sound.calm(true); learn('palm'); haptics.buzz([20, 60, 20]);
+      state = 'done'; tilting = rest = 0;
+      try { view3d ??= new View3d($('space')); } catch (e) { console.warn(e); } // нет WebGL: картина останется на белом
+      sound.calm(true); learn('palm'); haptics.buzz([20, 60, 20]);
       picture.figures.forEach((f, i) => f.visible && f.kick(i % 2 ? -0.4 : 0.4));
     }
-  } else if (state === 'done') { picture.step(dt); sing(); }
+  } else if (state === 'done') {
+    picture.step(dt);
+    if (!mac) watch.update(eye, dt);
+    // Ладонь убрали: последние вздохи затихают, и картина отрывается от экрана.
+    rest = shut || !view3d ? 0 : rest + dt;
+    if (rest === 0 || rest < REST - 0.5) sing(); else picture.breathe(0);
+    if (rest >= REST) leave();
+  } else if (state === 'space') {
+    for (const { id, vel } of sound.heard()) hang.sing(id, vel);
+    // У прежней музыки нет пульса: дышим по доле.
+    hang.step(dt, sound.breath?.() ?? 0.5 - 0.5 * Math.cos((Math.PI * hang.time) / BEAT));
+  }
+}
+
+// ---------- Пространство ----------
+
+/** Фокус и размеры в точках экрана. Длинная сторона кадра камеры: 60 градусов, как в игре. */
+function lens() {
+  const v = visible(eye, W / H), tall = eye.still ? 1 : v.h / Math.max(eye.w, eye.h);
+  return { f: H / 2 / (LENS * tall), W, H, u: unit() };
+}
+/** Поворот камеры. Без датчиков объект просто стоит перед экраном. */
+const facing = () => (!mac && motion.view) || lookAt(gaze.yaw, gaze.pitch);
+
+function leave() {
+  gaze.yaw = gaze.pitch = 0;
+  hang = new Hang(picture.plates(), lens(), facing());
+  state = 'space';
+}
+let drag = null;
+stage.addEventListener('pointerdown', (e) => {
+  if (state !== 'space' || e.target === $('again')) return;
+  const r = stage.getBoundingClientRect(), id = hang.tap(e.clientX - r.left, e.clientY - r.top, lens());
+  if (id !== null) { haptics.buzz(8); sound.metal.strike(picture.voice(picture.figures[id]), 0.4); }
+  if (mac) drag = [e.clientX, e.clientY];
+});
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => {
+  if (!drag || state !== 'space') return;
+  const { f } = lens();
+  gaze.yaw = Math.max(-0.7, Math.min(0.7, gaze.yaw - (e.clientX - drag[0]) / f)); gaze.pitch = Math.max(-0.45, Math.min(0.45, gaze.pitch + (e.clientY - drag[1]) / f));
+  drag = [e.clientX, e.clientY];
+});
+
+function paintSpace() {
+  const l = lens(), white = hang.white;
+  // На телефоне мир показывает само видео: плоский холст больше не нужен.
+  view.hidden = !mac && white <= 0;
+  if (mac) {
+    // Фото вместо мира. За краем оно продолжается отражением.
+    const x = -Math.tan(gaze.yaw) * l.f, y = Math.tan(gaze.pitch) * l.f;
+    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) {
+      if (Math.abs(x + i * W) >= W || Math.abs(y + j * H) >= H) continue;
+      ctx.save(); ctx.translate(x + i * W + W / 2, y + j * H + H / 2); ctx.scale(i ? -1.004 : 1.004, j ? -1.004 : 1.004); /* внахлёст, без шва */ ctx.translate(-W / 2, -H / 2); live(); ctx.restore();
+    }
+  }
+  if (white > 0) { ctx.globalAlpha = white; ctx.fillStyle = `rgb(${PAPER.join()})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  haptics.place([]);
+  view3d.size(view.width, view.height);
+  hang.pose(facing(), l);
+  view3d.draw(hang.plates, hang.view);
 }
 function sing() { picture.breathe(sound.breath?.() ?? 0); for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
 
 function paint() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, view.width, view.height);
+  $('space').hidden = state !== 'space';
+  if (state !== 'space') view.hidden = false;
   if (state === 'start') return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (state === 'space') return paintSpace();
   if (state === 'look') { if (eye.still) live(); return; }
   const white = picture?.white ?? 0;
   if (white < 1) ctx.drawImage(frozen.canvas, 0, 0, W, H);
@@ -230,15 +316,15 @@ function frame(now) {
   paint();
   hint();
   document.body.dataset.state = state;
-  document.body.classList.toggle('white', (picture?.white ?? 0) > 0.5);
-  $('again').hidden = state !== 'done';
+  document.body.classList.toggle('white', (hang?.white ?? picture?.white ?? 0) > 0.5);
+  $('again').hidden = !(state === 'space' ? hang.hung >= MORE : state === 'done' && !view3d);
   if (query.has('debug')) $('debug').textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}${sound?.now ? `, такт ${sound.now.bar} из ${sound.form.bars}, ${sound.now.way.part}, сила ${sound.now.way.e.toFixed(2)}` : ''}`;
 }
 requestAnimationFrame(frame);
 
 // ---------- Вход ----------
 
-$('again').onclick = () => { if (mac) { sound.stop(); state = 'start'; picture = null; $('start').hidden = false; $('note').textContent = ''; } else look(); };
+$('again').onclick = () => { if (mac) { sound.stop(); state = 'start'; picture = hang = null; $('start').hidden = false; $('note').textContent = ''; } else look(); };
 
 if (mac) {
   document.body.classList.add('mac');
@@ -288,4 +374,4 @@ if (mac) {
     busy = false;
   };
 }
-if (query.has('debug')) { $('debug').hidden = false; window.sup = { get sound() { return sound; }, motion, watch, learned, get state() { return state; }, get picture() { return picture; }, get fps() { return fps; }, tilt: (v) => (keyLean = v) }; }
+if (query.has('debug')) { $('debug').hidden = false; window.sup = { get sound() { return sound; }, motion, watch, learned, get state() { return state; }, get picture() { return picture; }, get hang() { return hang; }, gaze, lens, get fps() { return fps; }, tilt: (v) => (keyLean = v) }; }

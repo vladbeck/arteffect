@@ -14,7 +14,7 @@ html,body{height:100%;overflow:hidden;background:#000;color:#e6e1d4;font:16px/1.
 -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #stage{position:fixed;inset:0;margin:auto;overflow:hidden;touch-action:none}
 .mac #stage{height:min(100%,900px);aspect-ratio:390/844}
-#video,#view{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#video,#view,#space{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #pads{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #pads input{position:absolute;left:0;top:0;margin:0;opacity:0;pointer-events:auto;touch-action:none}
 #line,#again{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 26px);text-align:center;font-size:14px;padding:0 20px}
@@ -22,6 +22,8 @@ html,body{height:100%;overflow:hidden;background:#000;color:#e6e1d4;font:16px/1.
 #line.on{opacity:1}
 .white #line{color:#121110;text-shadow:0 0 5px rgb(238,238,232),0 0 5px rgb(238,238,232)}
 #again{font:inherit;font-size:14px;color:#121110;background:none;border:0;width:max-content;margin:auto;padding:14px 26px;bottom:calc(env(safe-area-inset-bottom) + 12px);cursor:pointer}
+[data-state=space] #again{color:#e6e1d4;text-shadow:0 0 6px #000b,0 1px 2px #0009;animation:rise 1.6s}
+@keyframes rise{from{opacity:0}}
 button:focus-visible,.file:focus-within{outline:2px solid #c99a4e;outline-offset:2px}
 #start{position:absolute;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center}
 #tap{font:inherit;color:inherit;background:none;border:0;padding:20px}
@@ -39,6 +41,7 @@ button:focus-visible,.file:focus-within{outline:2px solid #c99a4e;outline-offset
 <div id="stage">
 <video id="video" muted autoplay playsinline></video>
 <canvas id="view"></canvas>
+<canvas id="space" hidden></canvas>
 <div id="pads" aria-hidden="true"></div>
 <p id="line" aria-live="polite"></p>
 <button id="again" hidden>Ещё</button>

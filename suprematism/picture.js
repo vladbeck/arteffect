@@ -2,7 +2,7 @@
 import { PIGMENTS, layers, outline } from './compose.js';
 
 export const MIN = 5, MAX = 15, START = 9;
-const GROW = 0.45, HOLD = 1.25, FLY = 1.15;
+const GROW = 0.45, HOLD = 1.25, FLY = 1.15, SNAP = 4;
 const FORMS = ['rect', 'strip', 'line', 'tri', 'circle', 'half'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -41,7 +41,7 @@ class Figure {
     const long = shape.w / shape.h;
     this.index = index; this.z = z;
     this.form = shape.k === 'rect' && long > 2.6 ? 'strip' : shape.k;
-    this.w = shape.w; this.h = shape.h; this.a = shape.a; this.flip = shape.flip;
+    this.w = shape.w; this.h = shape.h; this.a = this.ta = shape.a; this.flip = shape.flip;
     this.x = this.tx = shape.x; this.y = this.ty = shape.y;
     this.vx = this.vy = 0;
     this.color = PIGMENTS[shape.color]; this.pigment = shape.color; this.paint = 1;
@@ -83,6 +83,7 @@ class Figure {
     this.vturn += (-260 * this.turn - 13 * this.vturn) * dt; this.turn += this.vturn * dt;
     this.show += ((this.visible || this.flying ? 1 : 0) - this.show) * (1 - Math.exp(-dt / 0.07));
     if (this.morph && (this.morph.t += dt / 0.24) >= 1) this.morph = null;
+    this.a += (this.ta - this.a) * (1 - Math.exp(-dt / 0.035));
     if (this.paint < 1) this.paint = Math.min(1, this.paint + dt / 0.3);
     if (this.flying) { this.x += this.vx * dt; this.y += this.vy * dt; } else if (this.held) { this.x = this.tx; this.y = this.ty; } else {
       this.vx += (90 * (this.tx - this.x) - 17 * this.vx) * dt; this.x += this.vx * dt;
@@ -119,6 +120,10 @@ export class Picture {
     const order = layers(shapes);
     this.figures = shapes.map((s, i) => new Figure(s, i, order.indexOf(s)));
     this.stack = [...this.figures].sort((a, b) => a.z - b.z);
+    // Общая ось: по четверному углу, чтобы стороны и поперечины считались вместе. Круги не в счёт.
+    let c = 0, s = 0;
+    for (const f of this.figures) if (f.form !== 'circle') { const q = (f.a * Math.PI) / 45; c += f.w * f.h * Math.cos(q); s += f.w * f.h * Math.sin(q); }
+    this.axis = (Math.atan2(s, c) * 45) / Math.PI;
   }
 
   get settled() { return this.age > HOLD + FLY + (START - 1) * 0.05; }
@@ -146,6 +151,18 @@ export class Picture {
       const poly = outline({ k: f.kind, flip: f.flip, x: mix(o.x, f.x, t), y: mix(o.y, f.y, t), w: mix(o.w, f.w, t) * g, h: mix(o.h, f.h, t) * g, a: mix(o.a, f.a, t) });
       return [{ figure: f, poly, rgb: o.rgb.map((v, i) => Math.round(mix(v, f.color[i], t))) }];
     });
+  }
+
+  /** Поворот фигуры к углу a. Рядом с общей осью или поперёк неё встаёт точно. Правда: только что встала. */
+  twist(f, a) {
+    const line = this.axis + 90 * Math.round((a - this.axis) / 90), snap = Math.abs(a - line) < SNAP && f.form !== 'circle', fresh = snap && f.ta !== line;
+    f.ta = snap ? line : a;
+    return fresh;
+  }
+
+  /** Готовая картина для пространства: видимые фигуры снизу вверх, без вздохов и поворотов на лету. */
+  plates() {
+    return this.stack.filter((f) => f.visible).map((f) => ({ id: f.index, rgb: f.color, poly: outline({ k: f.kind, w: f.w, h: f.h, a: f.ta, flip: f.flip, x: f.tx, y: f.ty }) }));
   }
 
   /** Самая большая фигура едва заметно дышит вместе с пульсом. */

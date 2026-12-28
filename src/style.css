@@ -168,7 +168,8 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 #prize .picture { height: auto; max-height: 44vh; }
 #prize h2 { margin-top: 20px; font-size: 24px; font-weight: 400; line-height: 1.2; text-wrap: balance; }
 #prize p { margin-top: 14px; text-wrap: pretty; }
-#prize.still { overflow: hidden; pointer-events: none; }
+#prize.still { overflow: hidden; }
+#prize.deaf { pointer-events: none; }
 #prize .touch { position: relative; font: inherit; max-width: min(30em, 64vw); margin-top: 56px; margin-bottom: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 #prize .square { display: block; width: 100%; }
 #prize .touch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: pan-y; -webkit-touch-callout: none; }

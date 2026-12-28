@@ -1,9 +1,10 @@
 import {
   BoxGeometry, Color, ExtrudeGeometry, Group, Mesh, ShaderMaterial, Shape, Vector3,
-  Ray, type BufferGeometry, type Camera, type IUniform,
+  Matrix4, Ray, type BufferGeometry, type Camera, type IUniform,
 } from 'three';
 import { CFG } from '../config';
 import { clamp, dirFrom, ease, lerp, smoothstep } from '../util';
+import { apart, solid, type Solid } from './clear';
 import { NOISE } from './glsl';
 
 type U = Record<string, IUniform>;
@@ -56,7 +57,7 @@ const inside = (poly: Point[], x: number, y: number) => {
   return odd;
 };
 /** Расширяет выпуклое очертание во все стороны. */
-const grow = (poly: Point[], pad: number): Point[] => {
+export const grow = (poly: Point[], pad: number): Point[] => {
   if (pad <= 0) return poly;
   const n = poly.length;
   const area = poly.reduce((s, [x, y], i) => s + x * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * y, 0);
@@ -75,7 +76,7 @@ const grow = (poly: Point[], pad: number): Point[] => {
   });
 };
 /** Наименьшая ширина выпуклого очертания. */
-const thickness = (poly: Point[]) => {
+export const thickness = (poly: Point[]) => {
   let least = Infinity;
   poly.forEach(([ax, ay], i) => {
     const [bx, by] = poly[(i + 1) % poly.length];
@@ -91,8 +92,12 @@ const polygon = (pts: [number, number][]) => {
   s.closePath();
   return s;
 };
-const slab = (s: Shape, depth = 0.5) =>
+const slab = (s: Shape, depth = THICK) =>
   new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 48 }).translate(0, 0, -depth / 2);
+
+/** Толщина пластины и зазор, ближе которого детали не сходятся. */
+const THICK = 0.5;
+const GAP = 0.08;
 
 /** Наклонная ось и четыре плоские детали вокруг неё. */
 export class Monument {
@@ -112,6 +117,7 @@ export class Monument {
   private readonly v = new Vector3();
   private readonly ray = new Ray();
   private readonly tilt = new Group();
+  private readonly rod: Solid;
   private readonly axis: Mesh;
   private readonly axisFill: IUniform<number>;
   private readonly shared = {
@@ -132,16 +138,20 @@ export class Monument {
     this.axis = axis.mesh;
     this.axisFill = axis.u.fill;
     this.tilt.add(this.axis);
+    const s = 0.17 + GAP;
+    this.rod = solid([{ x: -s, y: -20.5 }, { x: s, y: -20.5 }, { x: s, y: 20.5 }, { x: -s, y: 20.5 }], s, new Matrix4());
 
+    // Последнее число: глубина. Подобрана так, чтобы детали не проходили друг сквозь друга и сквозь ось
+    // при любом повороте, в том числе когда одна из них выдвинута. Проверяет tests/touch.spec.ts.
     const plate = (pts: [number, number][], ...rest: [number, number, number, number, number]) => this.part(slab(polygon(pts)), pts, ...rest);
-    plate([[-6.6, -4.6], [6.9, -3.3], [-1.6, 7.6]], 8.6, 1.7, 0.4, 0.1, -0.6);
-    plate([[-7.6, -2.9], [7.6, -2.9], [7.6, 2.9], [-7.6, 2.9]], -0.4, 1.5, 2.6, 0.5, 0.9);
-    plate([[-1.05, -7.6], [1.05, -7.6], [1.05, 7.6], [-1.05, 7.6]], -5.6, 4.4, 4.4, 0.72, 2.4);
+    plate([[-6.6, -4.6], [6.9, -3.3], [-1.6, 7.6]], 8.6, 1.7, 0.4, 0.1, 6.1);
+    plate([[-7.6, -2.9], [7.6, -2.9], [7.6, 2.9], [-7.6, 2.9]], -0.4, 1.5, 2.6, 0.5, -5.5);
+    plate([[-1.05, -7.6], [1.05, -7.6], [1.05, 7.6], [-1.05, 7.6]], -5.6, 4.4, 4.4, 0.72, 8.9);
     const half = new Shape();
     half.absarc(0, 0, 5.1, 0, Math.PI, false);
     half.closePath();
     const arc = Array.from({ length: 13 }, (_, i): Point => [5.1 * Math.cos((i * Math.PI) / 12), 5.1 * Math.sin((i * Math.PI) / 12)]);
-    this.part(slab(half), arc, -13.2, 1.3, 5.6, 0.62, -1.2);
+    this.part(slab(half), arc, -13.2, 1.3, 5.6, 0.62, -5.3);
   }
 
   private make(geo: BufferGeometry, shade = 0) {
@@ -363,6 +373,53 @@ void main() {
     });
   }
 
+  /** Отклонение от касания: поверх обычного хода, при складывании в квадрат (free < 1) сходит на нет. */
+  private yieldTo(time: number, free: number) {
+    const bent = this.parts.filter((p) => Math.abs(p.bend[0]) > 0.01 || Math.abs(p.bend[1]) + Math.abs(p.bend[2]) + p.shake > 0.001);
+    if (!bent.length) return;
+    const body = (p: Part) => {
+      p.mesh.updateMatrix();
+      return solid(p.shape, THICK / 2 + GAP, p.mesh.matrix);
+    };
+    const bodies = this.parts.map(body);
+    for (const p of bent) {
+      const m = p.mesh;
+      const [z, x, y, r] = [m.position.z, m.rotation.x, m.rotation.y, m.rotation.z];
+      const go = (k: number) => {
+        m.position.z = z - p.bend[0] * k;
+        m.rotation.set(x + p.bend[1] * k, y + (p.bend[2] + p.shake * Math.sin(time * 71)) * k, r + p.shake * Math.sin(time * 83) * k);
+      };
+      const i = this.parts.indexOf(p);
+      const clear = (k: number) => {
+        go(k);
+        const b = body(p);
+        return apart(b, this.rod) && bodies.every((o, j) => j === i || apart(b, o));
+      };
+      // Сколько хода есть до соседа, в долях нужного. Дальше четырёх сосед не мешает.
+      let room = 4;
+      if (free === 1) {
+        let [low, high] = [0, 0];
+        // До единицы шаг мелкий, чтобы не перескочить тонкую ось.
+        for (const k of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 3, 4]) {
+          if (!clear(k)) {
+            high = k;
+            break;
+          }
+          low = k;
+        }
+        for (let n = 0; high && n < 6; n++) {
+          const mid = (low + high) / 2;
+          if (clear(mid)) low = mid;
+          else high = mid;
+        }
+        if (high) room = low;
+      }
+      // Упирается мягко и никогда не доходит до конца.
+      go(free * room * Math.tanh(1 / Math.max(room, 1e-3)));
+      bodies[i] = body(p);
+    }
+  }
+
   update(dt: number, time: number, px: number, noise: number) {
     const s = this.shared;
     s.time.value = time;
@@ -384,20 +441,15 @@ void main() {
       p.mesh.position.set(
         Math.cos(a) * r + p.out * 1.2 * (1 - gather),
         lerp(p.y, 0, gather),
-        (Math.sin(a) * r + p.depth + p.out * 4) * (1 - gather),
+        // Ждущая деталь отходит от остальных в свою сторону от оси.
+        (Math.sin(a) * r + p.depth + p.out * 4 * Math.sign(p.depth)) * (1 - gather),
       );
       // Пластины качаются вокруг оси, но не встают к зрителю ребром.
       p.mesh.rotation.set(0.1 * Math.sin(a * 0.7), 0.72 * Math.sin(a), p.roll * (1 - gather) + 0.36 * gather);
       p.mesh.scale.setScalar(lerp(1, 0.45, gather));
-      // Касание: поверх обычного хода, при складывании в квадрат сходит на нет.
-      const free = 1 - gather;
-      const m = p.mesh;
-      m.position.z -= p.bend[0] * free;
-      m.rotation.x += p.bend[1] * free;
-      m.rotation.y += (p.bend[2] + p.shake * Math.sin(time * 71)) * free;
-      m.rotation.z += p.shake * Math.sin(time * 83) * free;
-      p.u.dim.value = p.dark * CFG.touch.pieces[i].dim * free;
+      p.u.dim.value = p.dark * CFG.touch.pieces[i].dim * (1 - gather);
       p.u.glow.value = p.out * (0.6 + 0.4 * Math.sin(time * 1.7));
     });
+    if (gather < 1) this.yieldTo(time, 1 - gather);
   }
 }

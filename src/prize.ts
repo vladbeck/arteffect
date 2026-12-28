@@ -69,6 +69,8 @@ export class Prize {
       // Дальше квадрат живёт поверх страницы, с того же места и вдоха. Страница под ним стоит.
       this.stop();
       this.el.classList.add('still');
+      // Касания выключаем чуть позже: iPhone ещё должен отозваться вибрацией.
+      setTimeout(() => this.el.classList.add('deaf'), 400);
       const at = button.getBoundingClientRect();
       const from = square.getBoundingClientRect();
       const part = (v: number) => clamp(v, -0.5, 0.5);
@@ -136,7 +138,7 @@ export class Prize {
 
   hide() {
     this.stop();
-    this.el.classList.remove('on', 'still');
+    this.el.classList.remove('on', 'still', 'deaf');
     this.el.hidden = true;
   }
 }

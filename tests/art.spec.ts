@@ -81,3 +81,63 @@ test('создание: «Пройти вступление» начинает �
   await page.getByRole('button', { name: 'Пройти вступление' }).click();
   await page.waitForFunction(() => window.ostatok?.game.scene === 1);
 });
+
+test('создание: переключатели вибрации iPhone лежат на квадрате и пластинах', async ({ browser }) => {
+  const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 } });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as unknown as { vibrate?: unknown }).vibrate;
+    if (!('switch' in HTMLInputElement.prototype)) Object.defineProperty(HTMLInputElement.prototype, 'switch', { value: true });
+    const w = window as unknown as { felt: number };
+    w.felt = 0;
+    addEventListener('change', () => w.felt++, true);
+  });
+  await begin(page);
+  await toSpace(page);
+  const felt = () => page.evaluate(() => (window as unknown as { felt: number }).felt);
+  const shown = page.locator('#art-pads input:not([hidden])');
+  await expect(shown).toHaveCount(1);
+  await page.touchscreen.tap(195, 332);
+  await expect.poll(felt).toBe(1);
+  await until(page, "a.hang.stage === 'hang'");
+  await expect(shown).toHaveCount(9);
+  await page.touchscreen.tap(195, 332);
+  await expect.poll(felt).toBe(2);
+  // Под ладонью отзываться нечему.
+  await page.waitForTimeout(400);
+  await page.keyboard.down('c');
+  await until(page, 'a.hang.fold > 0.2');
+  await expect(shown).toHaveCount(0);
+  await page.keyboard.up('c');
+  await ctx.close();
+});
+
+test('создание: телефон почти лежит, арт снова картина на белом', async ({ page }) => {
+  const errors = await begin(page);
+  await toSpace(page);
+  await page.mouse.click(195, 420);
+  await until(page, "a.hang.stage === 'hang' && a.hang.hung > 1");
+  // Мышь ведёт взгляд: вниз под ноги и обратно. Ведём по краю, мимо пластин.
+  const look = async (from: number, to: number) => {
+    await page.mouse.move(368, from);
+    await page.mouse.down();
+    await page.mouse.move(368, to, { steps: 12 });
+    await page.mouse.up();
+  };
+  await look(770, 20);
+  await look(770, 20);
+  await until(page, 'a.hang.lay === 1 && a.hang.white === 1', 5000);
+  await page.waitForTimeout(400);
+  await shot(page, 'sheet');
+  await expect(page.locator('#hud')).toHaveClass(/paper/);
+  // На листе ладонь не складывает: телефон могли положить на стол.
+  await page.keyboard.down('c');
+  await page.waitForTimeout(2200);
+  expect(await art(page, (a) => a.hang!.fold)).toBe(0);
+  expect(await art(page, (a) => a.sound.playing)).toBe(true);
+  await page.keyboard.up('c');
+  await look(20, 770);
+  await look(20, 770);
+  await until(page, "a.hang.lay === 0 && a.hang.stage === 'hang'", 5000);
+  expect(errors).toEqual([]);
+});

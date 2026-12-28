@@ -2,7 +2,7 @@
 import { DEPTH, INK, Sculpture } from './space.js';
 
 export const AWAY = 2.5, MELT = 1.6, FLY = 60 / 108;
-const WIDE = 0.72, TALL = 0.68, SHRINK = 0.8, BIG = 2, AWAKE = 1, LOOSEN = 0.15, GONE = 2.4, SWING = 15, ROUND = 26, RAD = Math.PI / 180, LOW = -20 * RAD, HIGH = 60 * RAD;
+const WIDE = 0.72, TALL = 0.68, SHRINK = 0.8, BIG = 2, AWAKE = 1, LOOSEN = 0.15, GONE = 2.4, SWING = 15, ROUND = 26, RAD = Math.PI / 180, LOW = -20 * RAD, HIGH = 60 * RAD, LAID = -60 * RAD, RAISED = -45 * RAD, LAY = 1.2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -33,6 +33,11 @@ export class Hang {
   fold = 0;
   /** 1: каждая пластина в своём отдельном слое, можно сходиться. */
   #loose = 0;
+  /** Телефон почти лежит: 0 арт в мире, 1 та же картина на белом листе. */
+  lay = 0;
+  #laid = false;
+  /** Сколько секунд игрок видит арт в мире. */
+  seen = 0;
   #left = 0;
   /** Пластина села на место. */
   onLand = null;
@@ -62,7 +67,7 @@ export class Hang {
   #aim(eye) { const f = turn(eye, [0, 0, -1]); this.look = [Math.atan2(f[0], f[1]), Math.asin(clamp(f[2], -1, 1))]; }
 
   /** Насколько ещё бело. */
-  get white() { return Math.max(1 - smooth(this.time / MELT), this.stage === 'away' ? 1 - smooth((this.time - this.#left) / MELT) : smooth(this.fold)); }
+  get white() { return Math.max(1 - smooth(this.time / MELT), this.stage === 'away' ? 1 - smooth((this.time - this.#left) / MELT) : smooth(Math.max(this.fold, this.lay))); }
   /** Ход полёта в точку, 0..1. */
   get flown() { return this.stage === 'away' ? clamp((this.time - this.#left) / GONE, 0, 1) : 0; }
   /** Сколько секунд объект висит целиком. */
@@ -117,8 +122,17 @@ export class Hang {
       });
       if (this.order.every((p) => p.fly >= 1)) { this.stage = 'hang'; this.#done = this.time; }
     }
+    this.#level(eye, dt);
     this.#air(dt);
     this.body.step(dt, breath);
+  }
+
+  /** Лист: включается, когда телефон почти лёг, выключается с запасом в 15 градусов. */
+  #level(eye, dt) {
+    const pitch = Math.asin(clamp(turn(eye, [0, 0, -1])[2], -1, 1));
+    this.#laid = this.stage === 'hang' && !this.fold && pitch < (this.#laid ? RAISED : LAID);
+    this.lay = clamp(this.lay + (this.#laid ? dt : -dt) / LAY, 0, 1);
+    if (this.stage === 'hang' && !this.lay) this.seen += dt;
   }
 
   /** Кольцо ряби от точки объекта. */
@@ -142,13 +156,17 @@ export class Hang {
   pose(eye, lens) {
     const face = lookAt(this.yaw, this.pitch), t = this.hung, calm = smooth(t / 1.4) * (1 - smooth(this.#loose));
     // Складываясь, объект плывёт из своего места в центр экрана и встаёт прямо.
-    const home = smooth(this.fold), near = (q) => (home ? slerp(q, [1, 0, 0, 0], home) : q);
+    const sheet = smooth(this.lay), home = Math.max(smooth(this.fold), sheet), near = (q) => (home ? slerp(q, [1, 0, 0, 0], home) : q);
     const at = turn(near(mul(back(eye), face)), [0, 0, -AWAY]);
+    // На листе та же картина: прежний размер и место. Меняется увеличение, а не расстояние: спереди контуры точны только с него.
+    const { center: [cx, cy], width } = this.body, real = (width * lens.u * AWAY) / lens.f / this.wide;
+    this.zoom = mix(1, real, sheet);
+    at[0] += ((cx * lens.u * AWAY) / lens.f / real) * sheet; at[1] -= ((cy * lens.u * AWAY) / lens.f / real) * sheet;
     const yaw = this.hold ?? SWING * Math.sin((2 * Math.PI * Math.max(0, t - 1)) / ROUND) * smooth((t - 1) / 3) * (1 - home);
     const own = spin(1, yaw * RAD), q = mul(near(mul(back(eye), slerp(this.start, face, smooth(this.time / 1.2)))), own), size = this.wide * (1 + 0.012 * this.#slow * calm);
     const [X, Y, Z] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => turn(q, v)), T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => turn(own, v)).flat();
-    const { f, W, H } = lens, n = 0.1, r = 20;
-    this.plates = this.body.place(calm, calm);
+    const { W, H } = lens, f = lens.f * this.zoom, n = 0.1, r = 20;
+    this.plates = this.body.place(calm * (1 - 0.65 * sheet), calm);
     // Квадрат отдаёт себя фигурам и исчезает с последней.
     const left = 1 - this.order.reduce((s, p) => s + smooth(p.fly * 1.5), 0) / this.order.length;
     // Улетая, убывает в одно и то же число раз за секунду, как во вступлении. Не меньше двух точек экрана.
@@ -172,12 +190,14 @@ export class Hang {
   /** Что происходит с воздухом сейчас, в высотах экрана от его середины. */
   air(lens) {
     const at = (x, y) => { const [X, Y] = this.screen([x, y, 0], lens); return [(X - lens.W / 2) / lens.H, (lens.H / 2 - Y) / lens.H]; };
-    return { spot: at(0, 0), haze: this.haze, reach: this.reach, rings: this.rings.map((r) => ({ at: at(r.x, r.y), radius: r.age * r.far, force: r.force * (1 - r.age) ** 2, wide: r.wide })) };
+    return { spot: at(0, 0), haze: this.haze * (1 - smooth(this.lay)), reach: this.reach, rings: this.rings.map((r) => ({ at: at(r.x, r.y), radius: r.age * r.far, force: r.force * (1 - r.age) ** 2, wide: r.wide })) };
   }
 
+  /** Увеличение: 1 в мире, меньше на листе. */
+  zoom = 1;
   /** Точка пластины на экране. */
-  screen([x, y, z], { f, W, H }) {
-    const b = this.view.body, c = [0, 1, 2].map((i) => b[i] * x + b[4 + i] * y + b[8 + i] * z + b[12 + i]);
+  screen([x, y, z], { f: lensF, W, H }) {
+    const f = lensF * this.zoom, b = this.view.body, c = [0, 1, 2].map((i) => b[i] * x + b[4 + i] * y + b[8 + i] * z + b[12 + i]);
     return [W / 2 - (f * c[0]) / c[2], H / 2 + (f * c[1]) / c[2]];
   }
 
@@ -200,7 +220,7 @@ export class Hang {
     }
     if (!best) return null;
     // Луч через палец до плоскости пластины, в осях объекта.
-    const b = this.view.body, size2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2, ray = [(x - lens.W / 2) / lens.f, (lens.H / 2 - y) / lens.f, -1];
+    const b = this.view.body, size2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2, f = lens.f * this.zoom, ray = [(x - lens.W / 2) / f, (lens.H / 2 - y) / f, -1];
     const local = (v) => [0, 4, 8].map((k) => (b[k] * v[0] + b[k + 1] * v[1] + b[k + 2] * v[2]) / size2);
     const o = local([-b[12], -b[13], -b[14]]), d = local(ray), t = (best.p.depth - o[2]) / d[2];
     return { id: best.p.id, x: o[0] + d[0] * t, y: o[1] + d[1] * t };

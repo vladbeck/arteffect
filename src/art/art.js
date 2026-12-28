@@ -1,4 +1,5 @@
 // Создание артов: смотрим, замер, картина, ладонь, пространство. Камера, датчики и звук уже включены вступлением.
+import { grow, thickness } from '../world/monument';
 import { SILENT } from '../music';
 import { TEXT } from '../texts';
 import { clamp, degToRad, forwardOf, pitchOf, radToDeg, yawOf } from '../util';
@@ -76,7 +77,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (state === 'done') return tell(say.done, true);
     if (state === 'space') {
       if (hang.stage === 'shut') return tell(say.back, true);
-      if (hang.stage === 'hang') return tell(!learned.has('close') && !hang.fold && hang.hung >= CLOSE[0] && hang.hung < CLOSE[1] ? say.close : '', true);
+      if (hang.stage === 'hang') return tell(!learned.has('close') && !hang.fold && !hang.lay && hang.seen >= CLOSE[0] && hang.seen < CLOSE[1] ? say.close : '', true);
       if (hang.stage !== 'aim' || hang.time < 0.8) return tell('');
       if (hang.lost) return tell(say.lost, true);
       tell(say.place, true, placing);
@@ -271,7 +272,8 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
       hang.step(dt, beatNow(), facing());
       if (hang.stage === 'hang') {
         // Та же ладонь, что собирала картину: арт складывается в чёрный квадрат.
-        palm = shut && !finger ? palm + dt : 0;
+        // На листе ладонь не считается: телефон могли положить на стол.
+        palm = shut && !finger && !hang.lay ? palm + dt : 0;
         if (hang.shutter(pushes(), palm > 0, dt)) { rest = 0; learn('close', true); haptics.buzz([20, 60, 20]); thump(); }
       } else if (hang.stage === 'shut') {
         rest = shut ? 0 : rest + dt;
@@ -319,7 +321,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   }
 
   // Палец в пространстве: выбрать место, нажать пластину и держать, потянуть весь объект.
-  let finger = null;
+  let finger = null, lifted = 0;
   stage.addEventListener('pointerdown', (e) => {
     if (!(state === 'space' || (yard && state === 'look')) || finger) return;
     const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = state === 'space' ? hang.find(x, y, lens()) : null;
@@ -334,7 +336,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (!finger || e.pointerId !== finger.pointer) return;
     if (finger.id !== null) hang?.body.release(finger.id);
     if (state === 'space' && hang.stage === 'aim' && !finger.moved && hang.time > 0.6 && e.type === 'pointerup') release();
-    finger = null;
+    finger = null; lifted = performance.now();
   };
   addEventListener('pointerup', lift);
   addEventListener('pointercancel', lift);
@@ -349,7 +351,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (finger.moved) {
       const dx = (x - finger.x) / f, dy = (y - finger.y) / f;
       // На Mac мимо пластин мышь поворачивает взгляд.
-      if (mac && !finger.plate) steer(dx, dy); else if (hang?.stage === 'hang' && !hang.fold) hang.drag(dx, -dy);
+      if (mac && (!finger.plate || hang?.lay)) steer(dx, dy); else if (hang?.stage === 'hang' && !hang.fold && !hang.lay) hang.drag(dx, -dy);
     }
     finger.x = x; finger.y = y;
   });
@@ -377,6 +379,16 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
       white: hang.white, grain: SPACE_GRAIN + (GRAIN - SPACE_GRAIN) * hang.flown, time: hang.time, air: hang.air(l),
     }));
   }
+  /** Переключатели iPhone по квадрату и пластинам. Под пальцем и сразу после него стоят: отклик приходит с отрывом. */
+  function spacePads() {
+    if (!haptics.follows || finger || performance.now() - lifted < 300) return;
+    const l = lens(), aim = hang.stage === 'aim' && hang.time > 0.6;
+    if (!hang.view || !(aim || (hang.stage === 'hang' && !hang.fold))) return haptics.place([]);
+    haptics.place(hang.plates.filter((p) => (p.id < 0) === aim).sort((a, b) => a.layer - b.layer).map((p) => {
+      const area = p.front.map((v) => hang.screen(v, l));
+      return grow(area, Math.max(0, (48 - thickness(area)) / 2));
+    }));
+  }
   function sing() { picture.breathe(sound.breath?.() ?? 0); for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
 
   function paint() {
@@ -385,7 +397,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     const wide = state === 'space' || state === 'look';
     space.hidden = !wide;
     view.hidden = wide;
-    if (wide || state === 'start') haptics.place([]);
+    if (state === 'space') spacePads(); else if (wide || state === 'start') haptics.place([]);
     if (state === 'start') return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (state === 'space') return paintSpace();

@@ -1,3 +1,5 @@
+import { Matrix4 } from 'three';
+import { apart, solid } from '../src/world/clear';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import type { Game } from '../src/game';
 import type { Orientation } from '../src/input/orientation';
@@ -319,3 +321,59 @@ for (const iphone of [false, true])
     expect((await heard(page)).length).toBe(before);
     await browser.close();
   });
+
+test('фигуры вступления не проходят друг сквозь друга и сквозь ось', async ({ page }) => {
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await page.waitForFunction(() => (window as unknown as { ostatok?: Debug }).ostatok?.game.scene === 1);
+  const r = await page.evaluate(() => {
+    const { game } = (window as unknown as { ostatok: Debug }).ostatok;
+    const m = game.monument;
+    const own = m as unknown as { angle: number };
+    m.spin = 0;
+    const shapes = m.parts.map((p) => p.shape.map(({ x, y }) => ({ x, y })));
+    const frames: number[][][] = [];
+    let time = 0;
+    let slow = 0;
+    const step = (n: number, keep: boolean) => {
+      for (let i = 0; i < n; i++) {
+        const from = performance.now();
+        m.update(1 / 60, (time += 1 / 60), 2, 0);
+        slow = Math.max(slow, performance.now() - from);
+        if (!keep || i % 4) continue;
+        frames.push(m.parts.map((p) => (p.mesh.updateMatrix(), p.mesh.matrix.toArray())));
+      }
+    };
+    // Покой: полный круг вращения и качания, каждая деталь по очереди выдвинута, со сменой.
+    for (let i = 0; i < 630; i++) {
+      own.angle = i * 0.1;
+      m.waiting = (Math.floor(i / 9) % 5) - 1;
+      step(5, true);
+    }
+    const calm = frames.length;
+    // Нажатия: сильные, в углы, подряд и с удержанием.
+    let far = 0;
+    for (let i = 0; i < 400; i++) {
+      own.angle = i * 0.37;
+      const piece = i % 4;
+      const hit = { piece, x: Math.sin(i * 2.3), y: Math.cos(i * 1.7), along: 0.5 };
+      m.waiting = (i % 5) - 1;
+      m.push(hit);
+      m.lean(piece, i % 3 ? null : hit);
+      const before = m.parts[piece].mesh.position.z;
+      step(16, true);
+      far = Math.max(far, Math.abs(m.parts[piece].mesh.position.z - before));
+      m.lean(piece, null);
+    }
+    return { shapes, frames, calm, far, slow };
+  });
+  const axis = solid([{ x: -0.17, y: -20.5 }, { x: 0.17, y: -20.5 }, { x: 0.17, y: 20.5 }, { x: -0.17, y: 20.5 }], 0.17, new Matrix4());
+  const clash = [0, 0];
+  r.frames.forEach((f, n) => {
+    const all = [axis, ...f.map((a, i) => solid(r.shapes[i], 0.25, new Matrix4().fromArray(a)))];
+    if (all.some((a, i) => all.some((b, j) => j > i && !apart(a, b)))) clash[n < r.calm ? 0 : 1]++;
+  });
+  if (process.env.SHOW) console.log({ кадров: r.frames.length, clash, far: r.far, slow: r.slow });
+  expect(clash, 'пересечения: в покое, при нажатии').toEqual([0, 0]);
+  expect(r.far, 'фигуры по-прежнему уходят от пальца').toBeGreaterThan(2);
+});

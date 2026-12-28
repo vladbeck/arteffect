@@ -110,6 +110,8 @@ export class Haptics {
       this.#pads.push(pad);
     }
   }
+  /** Нужно ли каждый кадр двигать переключатели. */
+  get follows() { return this.#pads.length > 0; }
   buzz(ms) { if ('vibrate' in navigator) navigator.vibrate(ms); }
 
   /** list: контуры в точках экрана, снизу вверх. */

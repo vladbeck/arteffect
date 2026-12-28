@@ -117,7 +117,7 @@ export class View3d {
     const L = at.length, edge = at.map((a, i) => { const b = at[(i + 1) % L], x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y) || 1; return [y / l, -x / l, l]; });
     const soft = Math.min(0.04, 0.003 + (far / L) * 0.16), round = edge.reduce((s, e) => s + e[2], 0);
     // Половина ширины фигуры: у тонкой линии тень бледнее, а кайма внутрь не выворачивается.
-    const slim = q.size / round, inner = Math.min(soft, slim * 0.9), dark = DARK * Math.min(1, slim / soft + 0.15);
+    const area = Math.abs(at.reduce((s, v, i) => { const b = at[(i + 1) % L]; return s + v[0] * b[1] - b[0] * v[1]; }, 0)) / 2, slim = area / (round || 1), inner = Math.min(soft, slim * 0.9), dark = DARK * Math.min(1, slim / soft + 0.15);
     const ring = (d) => at.map((v, i) => { const a = edge[(i + L - 1) % L], b = edge[i], k = d / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]); return [v[0] + (a[0] + b[0]) * k, v[1] + (a[1] + b[1]) * k, v[2]]; });
     const I = ring(-inner), O = ring(soft), on = [dark, 0, 0], off = [0, 0, 0];
     for (let i = 1; i < L - 1; i++) { put(I[0], N, on); put(I[i], N, on); put(I[i + 1], N, on); }

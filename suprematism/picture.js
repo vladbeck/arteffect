@@ -113,6 +113,8 @@ class Figure {
 export class Picture {
   age = 0;
   flown = [];
+  /** 0 картина, 1 всё собрано в чёрный квадрат. */
+  gather = 0;
 
   constructor({ shapes, aspect }) {
     this.aspect = aspect;
@@ -142,7 +144,7 @@ export class Picture {
 
   /** Сейчас видимые фигуры снизу вверх: { figure, poly, rgb }. */
   scene() {
-    if (this.settled) return this.stack.filter((f) => f.show > 0.01).map((f) => ({ figure: f, poly: f.outline(), rgb: f.rgb }));
+    if (this.settled) return this.stack.filter((f) => f.show > 0.01).map((f) => (this.gather > 0 ? this.#gathered(f) : { figure: f, poly: f.outline(), rgb: f.rgb }));
     return this.stack.filter((f) => f.visible).flatMap((f) => {
       const g = out((this.age - f.index * 0.04) / GROW), t = inOut((this.age - HOLD - f.index * 0.05) / FLY), o = f.from;
       f.show = 1;
@@ -162,7 +164,18 @@ export class Picture {
 
   /** Готовая картина для пространства: видимые фигуры снизу вверх, без вздохов и поворотов на лету. */
   plates() {
-    return this.stack.filter((f) => f.visible).map((f) => ({ id: f.index, rgb: f.color, poly: outline({ k: f.kind, w: f.w, h: f.h, a: f.ta, flip: f.flip, x: f.tx, y: f.ty }) }));
+    return this.stack.filter((f) => f.visible).map((f) => ({ id: f.index, form: f.form, rgb: f.color, poly: outline({ k: f.kind, w: f.w, h: f.h, a: f.ta, flip: f.flip, x: f.tx, y: f.ty }) }));
+  }
+
+  /** Сторона чёрного квадрата и насколько он уже вырос. */
+  get side() { return this.half[0] * 0.84; }
+  get square() { return this.side * inOut((this.gather - 0.45) / 0.55); }
+
+  /** Фигура на пути в квадрат: стягивается, выпрямляется, чернеет. В конце лежит внутри целиком. */
+  #gathered(f) {
+    const g = this.gather, small = Math.min(1, (this.side * 0.42) / Math.max(f.w, f.h)), s = mix(1, small, g) * f.show * (1 + f.bump);
+    const poly = outline({ k: f.kind, flip: f.flip, w: f.w * s, h: f.h * s, a: mix(f.a, 90 * Math.round(f.a / 90), g), x: mix(f.x, (f.x / this.half[0]) * this.side * 0.22, g), y: mix(f.y, (f.y / this.half[1]) * this.side * 0.22, g) });
+    return { figure: f, poly, rgb: f.rgb.map((v, i) => Math.round(mix(v, PIGMENTS.black[i], g))) };
   }
 
   /** Самая большая фигура едва заметно дышит вместе с пульсом. */

@@ -1,9 +1,13 @@
 import '@fontsource/pt-mono/latin-400.css';
 import '@fontsource/pt-mono/cyrillic-400.css';
 import './style.css';
+import { createArt } from './art/art.js';
+import { photoPicker } from './art/photo';
 import { Sound } from './audio';
+import { enter, prepareEnter } from './enter';
 import { mountDebug } from './debug';
 import { Game } from './game';
+import { Hud } from './hud';
 import { PhoneEye, type CameraError, type Eye } from './input/camera';
 import { Orientation } from './input/orientation';
 import { TEXT } from './texts';
@@ -13,6 +17,22 @@ const params = new URLSearchParams(location.search);
 const debug = params.get('debug') === '1';
 /** Компьютер без сенсорного экрана: мышь и нарисованный двор. */
 const desktop = params.get('test') === '1' || (navigator.maxTouchPoints === 0 && matchMedia('(pointer: fine)').matches);
+/** Вступление пройдено: со старта сразу к созданию. */
+const PASSED = 'arteffect-intro';
+const passed = () => {
+  try {
+    return localStorage.getItem(PASSED) === '1';
+  } catch {
+    return false;
+  }
+};
+const pass = () => {
+  try {
+    localStorage.setItem(PASSED, '1');
+  } catch {
+    /* память закрыта: в следующий раз снова вступление */
+  }
+};
 /** Телефон, который в беззвучном режиме может заглушить игру. */
 const silentRisk = !desktop && !('audioSession' in navigator);
 
@@ -57,22 +77,30 @@ function drawEntry(fault?: keyof typeof TEXT.errors) {
   const start = el('button', 'line start', fault ? TEXT.errors.retry : TEXT.start) as HTMLButtonElement;
   start.addEventListener('click', () => {
     if (fault) location.reload();
-    else void begin(start);
+    else void begin(start, !passed());
   });
   entry.replaceChildren(title, subtitle, outlines(), ...text, start, el('p', 'small', TEXT.privacy));
+  if (fault || !passed()) return;
+  const replay = el('button', 'line replay', TEXT.replay) as HTMLButtonElement;
+  replay.addEventListener('click', () => void begin(replay, true));
+  entry.append(replay);
 }
 
-async function begin(button: HTMLButtonElement) {
+async function begin(button: HTMLButtonElement, intro: boolean) {
   // Всё, чему нужен жест, вызываем до первого await.
   const orientation = new Orientation();
   const motion = desktop ? null : orientation.requestPermission();
   const sound = new Sound();
   if (!desktop && !apple && !fromIcon) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-  button.disabled = true;
+  for (const b of entry.querySelectorAll('button')) b.disabled = true;
   button.textContent = TEXT.starting;
 
+  let game: Game | null = null;
   const fail = (reason: keyof typeof TEXT.errors) => {
     sound.close();
+    game?.stop();
+    entry.hidden = false;
+    entry.classList.remove('gone');
     // Тексты отказа отсылают к значку у адреса: он должен быть виден.
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     drawEntry(reason);
@@ -94,16 +122,42 @@ async function begin(button: HTMLButtonElement) {
     orientation.useMouse(canvas);
   }
 
-  let game: Game;
+  const hud = new Hud();
+  hud.onTick = () => sound.tick();
+  /** Камера, датчики и звук уже включены, меняется только сцена. */
+  const create = (dark: boolean) => {
+    const art = createArt({ hud, sound, eye, orientation, desktop, debug, hints: params.has('hints') });
+    game?.stop();
+    document.getElementById('debug')?.remove();
+    canvas.hidden = true;
+    art.start(undefined, dark);
+  };
   try {
-    game = new Game(canvas, eye, orientation, sound);
+    if (intro) {
+      game = new Game(canvas, eye, orientation, sound, hud);
+      game.onPassed = () => {
+        pass();
+        prepareEnter();
+      };
+      game.onNext = (square, poke) =>
+        enter(square, poke, () => {
+          try {
+            create(true);
+            return true;
+          } catch {
+            fail('graphics');
+            return false;
+          }
+        });
+      game.start();
+    } else create(false);
   } catch {
     return fail('graphics');
   }
   void keepAwake();
-  game.start();
   entry.classList.add('gone');
   setTimeout(() => (entry.hidden = true), 1500);
+  if (!game) return;
   if (debug) mountDebug(game, eye);
   if (debug || desktop) Object.assign(window, { ostatok: { game, orientation, eye, record: () => import('./record'), score: () => import('./score') } });
 }
@@ -117,4 +171,20 @@ async function keepAwake() {
   });
 }
 
-drawEntry();
+/** Компьютер, ?photo: создание по своему фото, без вступления и двора. */
+function fromPhoto() {
+  let art: ReturnType<typeof createArt> | null = null;
+  const pick = photoPicker(entry, (photo) => {
+    if (!art) {
+      const sound = new Sound();
+      const hud = new Hud();
+      hud.onTick = () => sound.tick();
+      art = createArt({ hud, sound, orientation: new Orientation(), desktop, debug, hints: params.has('hints'), photo, pick });
+      canvas.hidden = true;
+    }
+    art.start(photo);
+  });
+}
+
+if (desktop && params.has('photo')) fromPhoto();
+else drawEntry();

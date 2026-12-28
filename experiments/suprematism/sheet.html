@@ -30,14 +30,14 @@ p{margin-top:4px;color:#666;font-size:12px}
 </header>
 <main id="list"></main>
 <script type="module">
-import { draw } from './compose.js';
+import { draw } from '../../src/art/compose.js';
 
 // Примеры лежат только на этом компьютере. Нет файла: строка не появится.
 const SAMPLES = ['pagoda', 'cup', 'rocket', 'cat', 'dahlia'];
 const EXTRA = ['x-parrot', 'x-cactus', 'x-guitar', 'x-nest', 'x-poppy', 'x-penguin'];
 const TALL = 390 / 844;
 const $ = (id) => document.getElementById(id);
-const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('../../src/art/worker.js', import.meta.url), { type: 'module' });
 const waiting = new Map();
 let next = 0;
 worker.onmessage = ({ data }) => { waiting.get(data.id)(data); waiting.delete(data.id); };

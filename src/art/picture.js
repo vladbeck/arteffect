@@ -1,5 +1,6 @@
 // Картина, которую можно трогать. Единица длины: корень из площади поля, начало в середине.
 import { PIGMENTS, layers, outline } from './compose.js';
+import { INK } from './space.js';
 
 export const MIN = 5, MAX = 15, START = 9;
 const GROW = 0.45, HOLD = 1.25, FLY = 1.15, SNAP = 4;
@@ -181,7 +182,7 @@ export class Picture {
     const at = { a: mix(f.a, 90 * Math.round(f.a / 90), g), x: mix(f.x, (f.x / this.half[0]) * this.side * 0.22, g), y: mix(f.y, (f.y / this.half[1]) * this.side * 0.22, g) };
     const poly = outline({ k: f.kind, flip: f.flip, w: f.w * s, h: f.h * s, ...at });
     at.a += f.grainwise; at.seed = f.index;
-    return { figure: f, poly, rgb: f.rgb.map((v, i) => Math.round(mix(v, PIGMENTS.black[i], g))), at };
+    return { figure: f, poly, rgb: f.rgb.map((v, i) => Math.round(mix(v, INK[i], g))), at };
   }
 
   /** Самая большая фигура едва заметно дышит вместе с пульсом. */

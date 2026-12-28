@@ -48,6 +48,7 @@ export function mountDebug(game: Game, eye: Eye) {
   for (const n of [5, 6]) button(String(n), () => game.go(n));
   for (const n of [1, 2, 3]) button(`6·${n}`, () => game.go(6, n));
   button('7', () => game.go(7));
+  button('8', () => game.leave());
   if ('mood' in eye) {
     const yard = eye as TestYard;
     const moods = row();

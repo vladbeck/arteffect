@@ -1,6 +1,16 @@
 import { CFG } from './config';
 import type { Point } from './world/monument';
 
+/** Системный переключатель iPhone, который вибрирует под пальцем. На других телефонах не нужен. */
+export function switchPad() {
+  if ('vibrate' in navigator || !('switch' in HTMLInputElement.prototype) || !(navigator as Navigator).maxTouchPoints) return null;
+  const pad = document.createElement('input');
+  pad.type = 'checkbox';
+  pad.setAttribute('switch', '');
+  pad.tabIndex = -1;
+  return pad;
+}
+
 /**
  * Вибрация. Украшение: без неё игра ничего не теряет.
  * Android: navigator.vibrate. iPhone: прозрачные системные переключатели поверх фигур,
@@ -11,14 +21,10 @@ export class Haptics {
   private readonly pads: HTMLInputElement[] = [];
 
   constructor(count: number) {
-    const iphone = !('vibrate' in navigator) && 'switch' in HTMLInputElement.prototype && (navigator as Navigator).maxTouchPoints > 0;
-    if (!iphone) return;
     const root = document.getElementById('pads')!;
     for (let i = 0; i < count; i++) {
-      const pad = document.createElement('input');
-      pad.type = 'checkbox';
-      pad.setAttribute('switch', '');
-      pad.tabIndex = -1;
+      const pad = switchPad();
+      if (!pad) return;
       pad.hidden = true;
       root.append(pad);
       this.pads.push(pad);

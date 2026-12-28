@@ -65,7 +65,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uMap;
 uniform vec4 uCrop; uniform vec4 uRing[${RINGS}]; uniform vec3 uPaper; uniform vec2 uSpot; uniform vec2 uShift;
-uniform float uWide[${RINGS}]; uniform float uAspect; uniform float uTime; uniform float uPx; uniform float uReach; uniform float uHaze; uniform float uWhite;
+uniform float uWide[${RINGS}]; uniform float uAspect; uniform float uTime; uniform float uPx; uniform float uReach; uniform float uHaze; uniform float uWhite; uniform float uGrain;
 ${NOISE}
 void main() {
   vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0), uv = vUv, unit = vec2(uAspect, 1.0);
@@ -84,10 +84,15 @@ void main() {
   // beyond the edge the picture goes on as a reflection
   uv = 1.0 - abs(mod(uv + uShift, 2.0) - 1.0);
   vec3 c = texture2D(uMap, uCrop.xy + clamp(vec2(uv.x, 1.0 - uv.y), 0.001, 0.999) * uCrop.zw).rgb;
+  // edges are darkened exactly as in the intro
+  float shade = smoothstep(0.42, 0.0, vUv.y) * 0.62 + smoothstep(0.84, 1.0, vUv.y) * 0.5;
+  c *= (1.0 - shade) * (1.0 - 0.22 * smoothstep(0.25, 0.75, length(p)));
   c = mix(c, uPaper, uWhite);
-  c += grain(uTime, uPx) * 0.075;
+  c += grain(uTime, uPx) * uGrain;
   gl_FragColor = vec4(c, 1.0);
 }`;
+
+const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], PLAIN = { body: ONE, proj: ONE, turn: [1, 0, 0, 0, 1, 0, 0, 0, 1], lit: 0 };
 
 export class View3d {
   #gl; #at = {}; #air = {}; #plates; #world; #buf; #data = new Float32Array(0); #lost = false;
@@ -121,7 +126,7 @@ export class View3d {
   #setup() {
     const g = this.#gl;
     [this.#plates, this.#at] = this.#program(VERT, FRAG, ['uBody', 'uProj', 'uTurn', 'uLit', 'uDark', 'uTime', 'uPx']);
-    [this.#world, this.#air] = this.#program(WORLD_VERT, WORLD_FRAG, ['uMap', 'uCrop', 'uRing', 'uWide', 'uPaper', 'uSpot', 'uShift', 'uAspect', 'uTime', 'uPx', 'uReach', 'uHaze', 'uWhite']);
+    [this.#world, this.#air] = this.#program(WORLD_VERT, WORLD_FRAG, ['uMap', 'uCrop', 'uRing', 'uWide', 'uPaper', 'uSpot', 'uShift', 'uAspect', 'uTime', 'uPx', 'uReach', 'uHaze', 'uWhite', 'uGrain']);
     this.#buf = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, this.#buf);
     for (let i = 0; i < 4; i++) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, 3, g.FLOAT, false, 48, i * 12); }
@@ -163,7 +168,7 @@ export class View3d {
 
   /**
    * plates из Sculpture.place(). Матрицы по столбцам.
-   * world: { crop, shift, paper, white, time, px, air }: кадр, взгляд мыши, белый лист, зерно, воздух из Hang.air().
+   * world: { crop, shift, paper, white, grain, time, px, air }: кадр, взгляд мыши, белый лист, зерно, воздух из Hang.air().
    */
   draw(plates, { body, proj, turn, lit }, world) {
     if (this.#lost) return;
@@ -221,7 +226,7 @@ export class View3d {
     g.disable(g.STENCIL_TEST); g.depthMask(true); g.depthFunc(g.LESS);
   }
 
-  #paintWorld({ crop, shift, paper, white, time, px, air }) {
+  #paintWorld({ crop, shift, paper, white, grain, time, px, air }) {
     const g = this.#gl, a = this.#air, rings = new Float32Array(RINGS * 4), wide = new Float32Array(RINGS).fill(1);
     air.rings.slice(-RINGS).forEach((r, i) => { rings.set([r.at[0], r.at[1], r.radius, r.force], i * 4); wide[i] = r.wide; });
     g.useProgram(this.#world);
@@ -229,11 +234,14 @@ export class View3d {
     g.uniform1i(a.uMap, 0); g.uniform4fv(a.uCrop, crop); g.uniform4fv(a.uRing, rings); g.uniform1fv(a.uWide, wide);
     g.uniform3fv(a.uPaper, paper); g.uniform2fv(a.uSpot, air.spot); g.uniform2fv(a.uShift, shift);
     g.uniform1f(a.uAspect, this.canvas.width / this.canvas.height); g.uniform1f(a.uTime, time); g.uniform1f(a.uPx, px);
-    g.uniform1f(a.uReach, air.reach); g.uniform1f(a.uHaze, air.haze); g.uniform1f(a.uWhite, white);
+    g.uniform1f(a.uReach, air.reach); g.uniform1f(a.uHaze, air.haze); g.uniform1f(a.uWhite, white); g.uniform1f(a.uGrain, grain);
     g.disable(g.DEPTH_TEST);
     g.drawArrays(g.TRIANGLES, 0, 6);
     g.enable(g.DEPTH_TEST);
   }
+
+  /** Только мир, без объекта. */
+  world(world) { this.draw([], PLAIN, world); }
 
   /** Тень пластины q на лице p: контур, сдвинутый вдоль света, с мягкой каймой. */
   #shadow(q, p, sun, put) {

@@ -33,6 +33,9 @@ export class Sound {
   readonly metal: Metal;
   private n!: ReturnType<Sound['build']>;
   private readonly voices: GainNode;
+  /** Музыка в зале: отдельно от звуков касаний, чтобы гасла вместе с голосами. */
+  private readonly hall: GainNode;
+  private gone = false;
   private wait = 0;
   private t = 0;
   private timer = 0;
@@ -45,7 +48,9 @@ export class Sound {
     this.voices = this.ctx.createGain();
     this.voices.gain.value = CFG.music.level;
     this.voices.connect(under);
-    this.music = new Music(this.ctx, { dry: this.voices, room: send, place, deep: master }, this.n.white);
+    this.hall = this.ctx.createGain();
+    this.hall.connect(send);
+    this.music = new Music(this.ctx, { dry: this.voices, room: this.hall, place, deep: master }, this.n.white);
     this.metal = new Metal(this.ctx, place, this.n.white);
     if (!offline) this.timer = window.setInterval(() => this.music.tick(), WAKE);
   }
@@ -216,7 +221,7 @@ export class Sound {
     set(n.under.frequency, 18000 * (260 / 18000) ** s.under, 0.35);
     set(n.world.gain, 1 - s.under * 0.72, 0.4);
     const loud = this.music.stage === 'finale' || this.music.stage === 'leave' ? CFG.music.finale : 1;
-    set(this.voices.gain, CFG.music.level * loud * (1 - s.under * 0.72), 0.4);
+    if (!this.gone) set(this.voices.gain, CFG.music.level * loud * (1 - s.under * 0.72), 0.4);
 
     const on = s.mass >= 0;
     const m = clamp(s.mass, 0, 1);
@@ -290,6 +295,14 @@ export class Sound {
   fill() {
     this.thud(47, 0.5, 3);
     this.burst(180, 900, 3, 0.16, 2.6);
+  }
+  /** Музыка вступления гаснет и больше не вернётся. Звуки касаний и журнала остаются. */
+  farewell() {
+    this.gone = true;
+    for (const g of [this.voices, this.hall]) {
+      g.gain.cancelScheduledValues(this.ctx.currentTime);
+      g.gain.setTargetAtTime(0, this.ctx.currentTime, CFG.music.farewell);
+    }
   }
   /** Квадрат сомкнулся. */
   pop() {

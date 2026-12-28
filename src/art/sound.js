@@ -20,24 +20,12 @@ export class Sound {
   form = null; now = null;
   #cues = []; #beats = []; #live = []; #next = 0; #anchor = 0; #on = false; #seed = 7; #hot = new Map(); #drone = [];
 
-  /** Создавать прямо в нажатии. offline: запись для проверки. */
-  constructor(offline) {
-    this.ctx = offline ?? this.#open();
+  /** ctx общий со вступлением. live: false для записи в файл. */
+  constructor(ctx, live = false) {
+    this.ctx = ctx;
     this.#build();
     this.metal = new Metal(this.ctx, this.touch, this.white);
-    if (!offline) setInterval(() => this.tick(), 25);
-  }
-
-  #open() {
-    // Иначе iPhone с выключенным звонком молчит.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* старый Safari */ }
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
-    const wake = () => { if (document.visibilityState === 'visible' && ctx.state !== 'running') void ctx.resume(); };
-    void ctx.resume();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void ctx.suspend(); else wake(); });
-    document.addEventListener('pointerdown', wake);
-    document.addEventListener('touchend', wake);
-    return ctx;
+    if (live) setInterval(() => this.tick(), 25);
   }
 
   #gain(v, ...to) { const g = this.ctx.createGain(); g.gain.value = v; to.forEach((n) => g.connect(n)); return g; }
@@ -126,6 +114,8 @@ export class Sound {
     for (const d of this.#drone) for (const o of d.o) o.stop(now + 2);
     this.#drone = [];
   }
+  /** Музыка уходит вместе с квадратом. Ноты ещё идут, остановит её stop. */
+  leave() { for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.6); }
   /** После ладони музыка идёт дальше полным кругом: теперь картину разглядывают. */
   calm() {}
 

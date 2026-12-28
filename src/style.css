@@ -22,8 +22,9 @@ html, body {
 .eye { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; z-index: -1; }
 
 /* Переключатели для вибрации на iPhone: невидимы, лежат на фигурах, ниже «Пропустить». */
-#pads { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-#pads input { position: absolute; left: 0; top: 0; margin: 0; opacity: 0; pointer-events: auto; touch-action: none; -webkit-touch-callout: none; }
+/* Те же переключатели есть у фигур создания. */
+.pads { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.pads input { position: absolute; left: 0; top: 0; margin: 0; opacity: 0; pointer-events: auto; touch-action: none; -webkit-touch-callout: none; }
 
 #hud { pointer-events: none; text-shadow: 0 0 6px rgb(0 0 0 / 0.75), 0 1px 2px rgb(0 0 0 / 0.6); }
 #hud > :not(#center) { opacity: var(--hud, 1); }
@@ -62,8 +63,19 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
   max-width: 34em;
 }
 #journal p { margin-top: 8px; text-wrap: pretty; }
+#journal p.bye { opacity: 0; transition: opacity 0.35s; }
 #journal p.old { color: var(--dim); font-size: 13px; }
 .rest { opacity: 0; }
+
+/* Создание артов: шкалы нет, на белом листе текст чёрный. */
+#hud.art #ruler { display: none; }
+#hud.paper { color: #141312; text-shadow: 0 0 5px #efece4, 0 0 5px #efece4; }
+#hud.paper #journal p.old { color: #6f6a60; }
+#art { position: fixed; inset: 0; background: #000; overflow: hidden; touch-action: none; }
+#art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#art .pads { position: absolute; }
+#art.desktop, #hud.desktop { inset: 0; margin: auto; width: auto; height: min(100%, 900px); aspect-ratio: 390 / 844; }
+#art-debug { position: absolute; left: 10px; top: calc(env(safe-area-inset-top) + 10px); padding: 4px 6px; background: rgb(0 0 0 / 0.65); color: #fff; font-size: 11px; white-space: pre; pointer-events: none; }
 
 .line {
   appearance: none;
@@ -132,7 +144,12 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 #entry .start:active { background: rgb(220 170 96 / 0.14); }
 #entry .start:disabled { border-color: transparent; color: var(--dim); }
 #entry .small { margin-top: 20px; font-size: 12px; color: var(--dim); }
+#entry .replay { margin-top: 8px; padding: 12px 0; font-size: 12px; color: var(--dim); text-align: center; flex: none; }
 #entry .fault { white-space: pre-line; }
+#entry .samples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 20px; }
+#entry .samples button { padding: 0; border: 0; background: none; cursor: pointer; }
+#entry .samples canvas { display: block; width: 100%; }
+#entry label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 
 /* После чёрного визора: белое поле, как холст. */
 #prize {
@@ -151,10 +168,19 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 #prize .picture { height: auto; max-height: 44vh; }
 #prize h2 { margin-top: 20px; font-size: 24px; font-weight: 400; line-height: 1.2; text-wrap: balance; }
 #prize p { margin-top: 14px; text-wrap: pretty; }
-#prize .square { max-width: min(30em, 64vw); margin-top: 56px; margin-bottom: 28px; }
+#prize.still { overflow: hidden; pointer-events: none; }
+#prize .touch { position: relative; font: inherit; max-width: min(30em, 64vw); margin-top: 56px; margin-bottom: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+#prize .square { display: block; width: 100%; }
+#prize .touch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: pan-y; -webkit-touch-callout: none; }
+#prize .hint { pointer-events: none; position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--amber); font-size: 17px; white-space: pre; }
+/* Надпись гаснет уже над растущим квадратом. */
+.hint-gone { position: fixed; display: grid; place-content: center; margin: 0; color: var(--amber); font-size: 17px; white-space: pre; pointer-events: none; }
+/* Чёрный квадрат: волна, рост на весь экран, темнота тает. Над страницей и камерой. */
+.wave { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.grow { position: fixed; background: #0b0a0a; pointer-events: none; }
+.grow.full { inset: 0; }
 #prize .home { margin-top: 32px; font-size: 14px; }
 #prize .home + .home { margin-top: 8px; }
-#prize .line { margin-top: 28px; color: inherit; }
 
 #turn {
   position: fixed;

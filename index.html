@@ -15,7 +15,13 @@
   <body>
     <canvas id="view"></canvas>
     <div id="black"></div>
-    <div id="pads" aria-hidden="true"></div>
+    <div id="pads" class="pads" aria-hidden="true"></div>
+    <div id="art" hidden>
+      <canvas id="sheet"></canvas>
+      <canvas id="space" hidden></canvas>
+      <div id="art-pads" class="pads" aria-hidden="true"></div>
+      <pre id="art-debug" hidden></pre>
+    </div>
     <div id="hud" hidden>
       <canvas id="ruler"></canvas>
       <svg id="arc" viewBox="-100 -100 200 200" aria-hidden="true">

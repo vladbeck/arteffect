@@ -153,11 +153,18 @@ test('игра проходится от входа до финала', async ({
   await shot(page, '7-prize-a');
   await page.setViewportSize({ width: 375, height: 600 });
   await shot(page, '7-prize-b-small');
-  await page.getByRole('button', { name: 'Повторить' }).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(200);
+  // Квадрат сначала просто висит, через семь секунд перед глазами зовёт.
+  const square = page.getByRole('button', { name: 'Чёрный квадрат' });
+  await square.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(3000);
+  expect(await page.locator('#prize .square').evaluate((e) => (e as unknown as SVGElement).style.transform)).toBe('');
+  await expect(page.locator('#prize .hint span span').first()).toHaveText('Коснитесь его.', { timeout: 7000 });
   await shot(page, '7-prize-c-small-bottom');
-  await page.getByRole('button', { name: 'Повторить' }).click();
-  await until(page, 'g.scene === 1 && g.gaze.seen.length <= 1');
+  // Касание ведёт к созданию артов, вступление освобождает экран.
+  await square.click();
+  await page.waitForFunction(() => (window as unknown as { sup?: { state: string } }).sup?.state === 'look', null, { timeout: 6000 });
+  await expect(page.locator('#prize')).toBeHidden();
+  await expect(page.locator('#view')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -268,8 +275,7 @@ test('iPhone: про иконку сказано в конце игры, с ик
     await page.waitForFunction(() => window.ostatok?.game.scene === 1);
     await page.evaluate(() => window.ostatok.game.go(7));
     await speed(page, 6);
-    const again = page.getByRole('button', { name: 'Повторить' });
-    await expect(again).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Чёрный квадрат' })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('#prize .home')).toHaveCount(icon ? 0 : 2);
     await page.locator('#prize').evaluate((e) => e.scrollTo(0, e.scrollHeight));
     await page.waitForTimeout(3300);

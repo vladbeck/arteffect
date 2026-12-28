@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { Sound, SoundState } from './audio';
 import { CFG } from './config';
-import { Hud } from './hud';
+import type { Hud } from './hud';
 import { Haptics } from './haptics';
 import { SLAB } from './metal';
 import type { MusicState, Stage } from './music';
@@ -46,7 +46,6 @@ export class Game implements Touchable {
   timeScale = 1;
   fps = 60;
 
-  readonly hud = new Hud();
   readonly vision = new Vision();
   readonly gaze = new Gaze();
   readonly monument = new Monument();
@@ -56,6 +55,10 @@ export class Game implements Touchable {
   readonly haptics = new Haptics(COLORS + 1);
   /** Вызывается при переходе между сценами. */
   onScene = (_n: number) => {};
+  /** Открылась страница о супрематизме: вступление пройдено. */
+  onPassed = () => {};
+  /** Игрок идёт дальше, к созданию артов. */
+  onNext = (_square: DOMRect | null, _poke: [number, number]) => {};
 
   private readonly gl: WebGLRenderer;
   private readonly world = new Scene();
@@ -90,6 +93,8 @@ export class Game implements Touchable {
   private slow = 0;
   private ratio: number;
   private last = 0;
+  private stopped = false;
+  private leaving = false;
   private readonly look = new Vector3();
   private readonly tmp = new Vector3();
 
@@ -98,18 +103,19 @@ export class Game implements Touchable {
     private readonly eye: Eye,
     private readonly orient: Orientation,
     readonly sound: Sound,
+    readonly hud: Hud,
   ) {
     this.gl = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.ratio = Math.min(devicePixelRatio, CFG.maxPixelRatio);
     this.world.add(this.backdrop.mesh, this.monument.group, this.square.group);
     this.square.group.add(this.planes.group);
     this.touch = new Touch(this, canvas, orient.byMouse);
-    this.hud.onTick = () => this.sound.tick();
     this.resize();
     addEventListener('resize', () => this.resize());
   }
 
   private resize() {
+    if (this.stopped) return;
     const w = innerWidth;
     const h = innerHeight;
     this.gl.setPixelRatio(this.ratio);
@@ -128,6 +134,18 @@ export class Game implements Touchable {
       this.measure(real);
       this.frame(real * this.timeScale);
     });
+  }
+
+  /** Вступление кончилось: освобождает экран и видеопамять. Камера, датчики и звук остаются. */
+  stop() {
+    this.stopped = true;
+    this.gl.setAnimationLoop(null);
+    this.touch.clear();
+    this.haptics.on = false;
+    this.prize.hide();
+    this.gl.domElement.hidden = true;
+    this.gl.dispose();
+    this.gl.forceContextLoss();
   }
 
   /** Если телефон не успевает, снижаем плотность, а не частоту. */
@@ -402,7 +420,7 @@ export class Game implements Touchable {
     } else if (this.scene === 4) this.colors(dt);
     else if (this.scene === 5) blackTo = this.dark(dt);
     else if (this.scene === 6) this.touches(dt);
-    else if (this.scene === 7) this.end();
+    else if (this.scene === 7) this.end(dt);
 
     this.black += (blackTo - this.black) * ease(dt, blackTo > this.black ? 0.12 : 0.45);
     if (Math.abs(this.black - blackTo) < 0.004) this.black = blackTo;
@@ -633,14 +651,32 @@ export class Game implements Touchable {
     if (k >= 1) this.go(7);
   }
 
-  private end() {
-    if (this.t < CFG.prizeAfter || this.prized) return;
+  private end(dt: number) {
+    if (this.prized) return this.prize.update(dt, this.sound.music.phase(CFG.square.breathBars[0]));
+    if (this.t < CFG.prizeAfter) return;
     this.prized = true;
     const css = this.monument.parts.map((p) => {
       const c = p.u.color.value;
       return `rgb(${[c.r, c.g, c.b].map((v) => Math.round(v * 255)).join(' ')})`;
     });
-    this.prize.show(css, () => this.go(1));
+    this.onPassed();
+    this.prize.show(css, (square, poke) => {
+      this.haptics.tap(SLAB);
+      // Звук третьего касания: металл, потом глухой удар.
+      this.sound.metal.strike(SLAB, poke[0] + 0.5, true);
+      setTimeout(() => this.sound.pop(), 600);
+      this.leave(square, poke);
+    }, () => this.sound.tick());
+  }
+
+  /** К созданию артов: музыка гаснет. Без квадрата: из отладки. */
+  leave(square: DOMRect | null = null, poke: [number, number] = [0, 0]) {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.sound.music.override = null;
+    this.sound.music.solo.clear();
+    this.sound.farewell();
+    this.onNext(square, poke);
   }
 
   private draw(dt: number) {
@@ -679,7 +715,9 @@ export class Game implements Touchable {
     const { scene, phase } = this;
     const painted = phase === 'fill' || phase === 'axis';
     let stage: Stage = 'off';
-    if (scene === 1) stage = 'calib';
+    // Тема доигрывает под темноту. Из отладки, без страницы, играть нечего.
+    if (this.leaving) stage = this.prized ? 'page' : 'off';
+    else if (scene === 1) stage = 'calib';
     else if (scene === 2) stage = 'signal';
     else if (scene === 3) stage = 'object';
     else if (scene === 4) stage = 'color';

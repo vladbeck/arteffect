@@ -1,37 +1,9 @@
-// Что видит страница: камера телефона или фото на Mac. Скопировано из игры и упрощено.
+// Что видит создание артов: камера вступления или фото на компьютере.
 // Кадр живёт только в памяти.
 import { mul, slerp } from './hang.js';
 
-const WANT = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
-
-/** Камера в готовый <video>. Бросает 'insecure' | 'denied' | 'missing'. */
-export async function openCamera(video) {
-  if (!window.isSecureContext || !navigator.mediaDevices) throw 'insecure';
-  const connect = async () => {
-    video.srcObject = await navigator.mediaDevices.getUserMedia(WANT);
-    await video.play();
-    const until = performance.now() + 5000;
-    while (!video.videoWidth) {
-      if (performance.now() > until) throw new Error('no frames');
-      await new Promise((r) => setTimeout(r, 40));
-    }
-  };
-  try {
-    await connect();
-  } catch (e) {
-    throw e?.name === 'NotAllowedError' ? 'denied' : 'missing';
-  }
-  // iOS гасит камеру, когда вкладка уходит в фон.
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') return;
-    try {
-      const track = video.srcObject?.getVideoTracks()[0];
-      if (!track || track.readyState === 'ended') await connect(); else await video.play();
-    } catch { /* следующая попытка при следующем возвращении */ }
-  });
-  return { image: video, get w() { return video.videoWidth || 720; }, get h() { return video.videoHeight || 1280; } };
-}
-
+/** Камера, которую уже открыло вступление. */
+export const sharedEye = (eye) => ({ image: eye.image, get w() { return eye.width; }, get h() { return eye.height; } });
 export const photoEye = (bitmap) => ({ image: bitmap, w: bitmap.width, h: bitmap.height, still: true });
 
 /** Часть кадра, которая видна на экране с такими пропорциями. */
@@ -97,11 +69,7 @@ export class Motion {
   view = null;
   #q = null; #last = null;
 
-  /** Вызывать прямо в нажатии: iOS требует жест. */
-  ask() {
-    const D = window.DeviceOrientationEvent;
-    return D?.requestPermission ? D.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
-  }
+  /** Разрешение уже получило вступление. */
   listen() { addEventListener('deviceorientation', this.#on); }
 
   #on = (e) => {

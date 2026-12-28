@@ -29,8 +29,8 @@ export class Hud {
     this.root.hidden = !on;
   }
 
-  /** Новая запись. Прежняя тускнеет, более старые исчезают. */
-  log(text: string, delay = 0, keep = 2) {
+  /** Новая запись. Прежняя тускнеет, более старые исчезают. whole: сразу целиком, без печати. */
+  log(text: string, delay = 0, keep = 2, whole = false) {
     if (keep !== this.keep) this.clear();
     this.keep = keep;
     const el = document.createElement('p');
@@ -40,7 +40,8 @@ export class Hud {
     rest.textContent = text;
     el.append(done, rest);
     this.journalEl.append(el);
-    this.lines.push({ el, text, shown: 0, delay });
+    if (whole) [done.textContent, rest.textContent] = [text, ''];
+    this.lines.push({ el, text, shown: whole ? text.length : 0, delay });
     while (this.lines.length > keep) this.lines.shift()!.el.remove();
     if (keep === 2) this.lines.forEach((l, i) => l.el.classList.toggle('old', i < this.lines.length - 1));
   }
@@ -48,6 +49,31 @@ export class Hud {
   clear() {
     this.lines = [];
     this.journalEl.replaceChildren();
+  }
+
+  /** Подсказывать больше нечего: записи гаснут. */
+  hush() {
+    this.lines = [];
+    const old = [...this.journalEl.children];
+    for (const el of old) el.classList.add('bye');
+    setTimeout(() => old.forEach((el) => el.remove()), 350);
+  }
+
+  /** Создание артов: остаётся только журнал. desktop: он встаёт в рамку телефона. */
+  art(desktop: boolean) {
+    this.show(true);
+    this.clear();
+    this.arc(null);
+    this.ring(null);
+    this.center('');
+    this.skip(null);
+    this.black(0);
+    this.root.classList.add('art');
+    this.root.classList.toggle('desktop', desktop);
+  }
+  /** Под журналом белый лист: текст чёрный. */
+  paper(on: boolean) {
+    this.root.classList.toggle('paper', on);
   }
 
   center(text: string) {

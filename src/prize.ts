@@ -1,5 +1,10 @@
+import { CFG } from './config';
+import { switchPad } from './haptics';
 import { TEXT } from './texts';
-import { apple, fromIcon } from './util';
+import { apple, clamp, fromIcon } from './util';
+
+/** Сколько секунд квадрат просто висит, пока он перед глазами. Потом дышит и зовёт. */
+const CALM = 7;
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -21,7 +26,16 @@ function svg(viewBox: string, label: string, shapes: [string, string][]) {
 export class Prize {
   private readonly el = document.getElementById('prize')!;
 
-  show(colors: string[], again: () => void) {
+  private typing = 0;
+  private inView = false;
+  private waited = 0;
+  private breath = 0;
+  private print: (() => void) | null = null;
+  private square: SVGSVGElement | null = null;
+  private seen: IntersectionObserver | null = null;
+
+  /** next: коснулись квадрата. Он стоит здесь, палец пришёлся сюда, от -0,5 до 0,5. tick: щелчок печати. */
+  show(colors: string[], next: (square: DOMRect, poke: [number, number]) => void, tick: () => void) {
     const t = TEXT.prize;
     const p = (text: string) => Object.assign(document.createElement('p'), { textContent: text });
     const [triangle, wide, narrow, half] = colors;
@@ -35,24 +49,94 @@ export class Prize {
     picture.classList.add('picture');
     const square = svg('0 0 10 10', t.square, [['M0 0H10V10H0Z', '#0b0a0a']]);
     square.classList.add('square');
-    const button = document.createElement('button');
-    button.className = 'line';
-    button.textContent = TEXT.again;
-    button.addEventListener('click', () => {
-      this.hide();
-      again();
+    const button = document.createElement('div');
+    button.className = 'touch';
+    button.setAttribute('role', 'button');
+    button.setAttribute('aria-label', `${t.square}. ${t.touch}`);
+    button.tabIndex = 0;
+    button.append(square);
+    const line = document.createElement('span');
+    const hint = Object.assign(document.createElement('span'), { className: 'hint' });
+    hint.setAttribute('aria-hidden', 'true');
+    hint.append(line);
+    button.append(hint);
+    const pad = switchPad();
+    if (pad) button.append(pad);
+    button.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') button.click();
+    });
+    button.addEventListener('click', (e) => {
+      // Дальше квадрат живёт поверх страницы, с того же места и вдоха. Страница под ним стоит.
+      this.stop();
+      this.el.classList.add('still');
+      const at = button.getBoundingClientRect();
+      const from = square.getBoundingClientRect();
+      const part = (v: number) => clamp(v, -0.5, 0.5);
+      // С клавиатуры касание приходится в центр.
+      const byHand = e.clientX || e.clientY;
+      next(from, byHand ? [part((e.clientX - from.left) / from.width - 0.5), part(0.5 - (e.clientY - from.top) / from.height)] : [0, 0]);
+      square.style.visibility = hint.style.visibility = 'hidden';
+      const gone = hint.cloneNode(true) as HTMLElement;
+      gone.className = 'hint-gone';
+      Object.assign(gone.style, { visibility: 'visible', left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+      document.body.append(gone);
+      gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => gone.remove();
     }, { once: true });
+    this.square = square;
+    this.wait(line, t.touch, button, tick);
     const title = Object.assign(document.createElement('h2'), { textContent: t.title });
     const home = apple && !fromIcon ? t.home.map((x) => Object.assign(p(x), { className: 'home' })) : [];
-    this.el.replaceChildren(picture, title, ...t.text.map(p), square, ...t.pixel.map(p), button, ...home);
+    this.el.replaceChildren(picture, title, ...t.text.map(p), button, ...t.pixel.map(p), ...home);
     this.el.hidden = false;
     this.el.scrollTop = 0;
     void this.el.offsetHeight;
     this.el.classList.add('on');
   }
 
+  /** Подсказка ждёт своего времени, место под неё занято. */
+  private wait(line: HTMLElement, text: string, button: Element, tick: () => void) {
+    const [done, rest] = [0, 1].map(() => document.createElement('span'));
+    rest.className = 'rest';
+    rest.textContent = text;
+    line.append(done, rest);
+    this.stop();
+    this.waited = this.breath = 0;
+    this.print = () => this.type(done, rest, text, tick);
+    this.seen = new IntersectionObserver((list) => (this.inView = list[list.length - 1].isIntersecting), { root: this.el, threshold: 0.8 });
+    this.seen.observe(button);
+  }
+
+  private type(done: HTMLElement, rest: HTMLElement, text: string, tick: () => void) {
+    let n = 0;
+    this.typing = window.setInterval(() => {
+      n++;
+      done.textContent = text.slice(0, n);
+      rest.textContent = text.slice(n);
+      if (n % 2 && text[n - 1] !== ' ') tick();
+      if (n >= text.length) clearInterval(this.typing);
+    }, 33);
+  }
+
+  /** Каждый кадр. phase: где сейчас вдох и выдох, 0..1. Дышит так же, как во вступлении, когда ждёт касания. */
+  update(dt: number, phase: number) {
+    if (this.inView) this.waited += dt;
+    if (!this.square || !this.seen || this.waited < CALM) return;
+    this.print?.();
+    this.print = null;
+    this.breath += (CFG.square.breathStrong - this.breath) * (1 - Math.exp(-dt * 1.5));
+    this.square.style.transform = `scale(${1 + this.breath * Math.sin(phase * Math.PI * 2)})`;
+  }
+
+  private stop() {
+    this.seen?.disconnect();
+    this.seen = null;
+    this.inView = false;
+    clearInterval(this.typing);
+  }
+
   hide() {
-    this.el.classList.remove('on');
+    this.stop();
+    this.el.classList.remove('on', 'still');
     this.el.hidden = true;
   }
 }

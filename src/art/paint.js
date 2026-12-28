@@ -48,6 +48,22 @@ export class Paint {
     g.restore();
   }
 
+  /** Затемнение краёв кадра, как у камеры в view3d.js: застывший кадр не должен посветлеть. */
+  edges(W, H, force) {
+    const g = this.ctx, h = 128, w = Math.max(8, Math.round((h * W) / H));
+    if (this.dim?.width !== w) {
+      const s = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      this.dim = document.createElement('canvas'); this.dim.width = w; this.dim.height = h;
+      const c = this.dim.getContext('2d'), d = c.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const v = 1 - (y + 0.5) / h, r = Math.hypot((((x + 0.5) / w - 0.5) * W) / H, v - 0.5);
+        d.data[(y * w + x) * 4 + 3] = 255 * (1 - (1 - (1 - s(0, 0.42, v)) * 0.62 - s(0.84, 1, v) * 0.5) * (1 - 0.22 * s(0.25, 0.75, r)));
+      }
+      c.putImageData(d, 0, 0);
+    }
+    g.globalAlpha = force; g.drawImage(this.dim, 0, 0, W, H); g.globalAlpha = 1;
+  }
+
   /** Зерно на весь лист, 14 раз в секунду новое. dot: размер зерна в точках экрана. */
   dust(W, H, dot, force) {
     const g = this.ctx, shot = Math.floor(performance.now() / 1000 * 14), j = (shot * 97) % GRAIN;

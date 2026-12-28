@@ -5,6 +5,7 @@ const SLOP = 10, HOLD = 500, DOUBLE = 320, FLING = 0.9, MIN = 48;
 /**
  * to.find(x, y, min) -> фигура или undefined
  * to.press(f), to.tap(f), to.double(f), to.move(f, dx, dy), to.drop(f), to.cancel(f), to.fling(f, vx, vy), to.hold(f), to.release(f, taken)
+ * to.mayHold(): открывает ли сейчас удержание окно.
  * to.twist(f, градусы): поворот от начала жеста. to.wheel(f, шаг): колесо мыши.
  * Координаты и скорости в точках экрана.
  */
@@ -93,7 +94,7 @@ export class Touch {
   /** Каждый кадр: кто лежит достаточно долго. */
   update() {
     const now = performance.now();
-    for (const f of this.#fingers.values()) if (f.figure && !f.held && !f.moved && now - f.at > HOLD) { f.held = true; this.#last = null; this.to.hold(f.figure); }
+    for (const f of this.#fingers.values()) if (f.figure && !f.held && !f.moved && now - f.at > HOLD && this.to.mayHold()) { f.held = true; this.#last = null; this.to.hold(f.figure); }
   }
 }
 

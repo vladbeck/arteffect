@@ -21,3 +21,11 @@ float grain(float t, float px) {
   return hash(c + vec2(f * 17.0 - floor(f * 17.0 / 911.0) * 911.0, f * 31.0 - floor(f * 31.0 / 773.0) * 773.0)) - 0.5;
 }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }`;
+
+/** Волна по чёрному квадрату, как по тяжёлой воде. q: точка квадрата. Нужны uniform poke, age, force и varying vWave. */
+export const WAVE = /* glsl */ `
+  vec2 d = q.xy - poke;
+  float far = length(d);
+  float front = age * 1.5;
+  vWave = sin((far - front) * 15.0) * exp(-far * 1.1 - age * 1.5) * smoothstep(front + 0.02, front - 0.22, far) * force;
+  q.xy += d / max(far, 0.001) * vWave * 0.035;`;

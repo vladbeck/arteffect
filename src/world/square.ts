@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { CFG } from '../config';
 import { clamp, degToRad, dirFrom, forwardOf, lerp } from '../util';
-import { NOISE } from './glsl';
+import { NOISE, WAVE } from './glsl';
 import type { Point } from './monument';
 
 /** Настройки трафарета: плоскости видны только внутри поля. */
@@ -23,7 +23,6 @@ const CUT = {
   stencilZPass: ReplaceStencilOp,
 } as const;
 
-/** Волна по квадрату, как по тяжёлой воде. */
 const VERT = /* glsl */ `
 uniform vec2 poke;
 uniform float age, force;
@@ -31,11 +30,7 @@ varying vec2 vPos;
 varying float vWave;
 void main() {
   vec3 q = position;
-  vec2 d = q.xy - poke;
-  float far = length(d);
-  float front = age * 1.5;
-  vWave = sin((far - front) * 15.0) * exp(-far * 1.1 - age * 1.5) * smoothstep(front + 0.02, front - 0.22, far) * force;
-  q.xy += d / max(far, 0.001) * vWave * 0.035;
+${WAVE}
   vPos = position.xy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
 }`;

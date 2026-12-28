@@ -3,7 +3,8 @@
 
 export const DEPTH = 0.45;
 const GAP = 0.006, PUFF = 0.06, SPIN = 0.015, DRIFT = 0.006, STEEP = (14 * Math.PI) / 180, SPEED = 1.6, STEP = 1 / 120, LEAN = 0.5, AIR = 0.004, TOOTH = 22, OVER = 1.25;
-export const INK = [18, 17, 16];
+/** Чёрный квадрат: тот же чёрный, что на странице о супрематизме. */
+export const INK = [11, 10, 10];
 /** Нажатие, характеры из игры. push: как далеко уходит, turn: поворот, rate: быстрота, damp: вязкость (меньше 1 качается), shake: дрожь, dim: темнеет. */
 const TOUCH = {
   tri: { push: 0.16, turn: 0.42, rate: 6, damp: 0.42, shake: 0, dim: 0 },

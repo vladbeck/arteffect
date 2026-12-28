@@ -115,7 +115,7 @@ for (const mood of ['full', 'plain', 'dark'] as const)
     expect(errors).toEqual([]);
   });
 
-test('финал: частота кадров, подсказки, вторая попытка после «Повторить»', async ({ page }) => {
+test('финал: частота кадров, подсказки, второй проход', async ({ page }) => {
   const { errors, yaw } = await square(page, 'full');
   await until(page, 'g.ready');
   const beats = await run(page, (o) => o.game.square.breath);

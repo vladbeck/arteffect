@@ -2,7 +2,7 @@
 import { DEPTH, INK, Sculpture } from './space.js';
 
 export const AWAY = 2.5, MELT = 1.6, FLY = 60 / 108;
-const WIDE = 0.72, TALL = 0.68, SHRINK = 0.8, BIG = 2, SWING = 15, ROUND = 26, RAD = Math.PI / 180, LOW = -20 * RAD, HIGH = 60 * RAD;
+const WIDE = 0.72, TALL = 0.68, SHRINK = 0.8, BIG = 2, AWAKE = 1, LOOSEN = 0.15, GONE = 2.4, SWING = 15, ROUND = 26, RAD = Math.PI / 180, LOW = -20 * RAD, HIGH = 60 * RAD;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -29,6 +29,11 @@ export class Hang {
   haze = 0; reach = 0.2;
   /** Кольца ряби: { x, y: место на объекте, age, life, far, force, wide }. */
   rings = [];
+  /** Ладонь: 0 висит, 1 сложено в чёрный квадрат. */
+  fold = 0;
+  /** 1: каждая пластина в своём отдельном слое, можно сходиться. */
+  #loose = 0;
+  #left = 0;
   /** Пластина села на место. */
   onLand = null;
 
@@ -57,14 +62,34 @@ export class Hang {
   #aim(eye) { const f = turn(eye, [0, 0, -1]); this.look = [Math.atan2(f[0], f[1]), Math.asin(clamp(f[2], -1, 1))]; }
 
   /** Насколько ещё бело. */
-  get white() { return 1 - smooth(this.time / MELT); }
+  get white() { return Math.max(1 - smooth(this.time / MELT), this.stage === 'away' ? 1 - smooth((this.time - this.#left) / MELT) : smooth(this.fold)); }
+  /** Ход полёта в точку, 0..1. */
+  get flown() { return this.stage === 'away' ? clamp((this.time - this.#left) / GONE, 0, 1) : 0; }
   /** Сколько секунд объект висит целиком. */
   get hung() { return this.stage === 'hang' ? this.time - this.#done : 0; }
   /** Квадрат остался выше экрана: телефон смотрит под ноги. */
-  get lost() { return this.stage === 'aim' && this.look[1] < LOW - 20 * RAD; }
+  lost = false;
 
   /** Место выбрано. beat: через сколько секунд ближайшая доля, step: шаг между фигурами. */
-  open(beat, step) { this.stage = 'bloom'; this.#tap = this.time + beat; this.gap = step; }
+  open(beat, step) { this.stage = 'bloom'; this.lost = false; this.#tap = this.time + beat; this.gap = step; }
+
+  /**
+   * Под ладонью. pull: докуда сложить, 0..1; closing: камера закрыта. Возвращает true, когда всё собрано.
+   * Сходятся только разойдясь по слоям, по местам встают только раскрывшись.
+   */
+  shutter(pull, closing, dt) {
+    if (closing) this.#loose = Math.min(1, this.#loose + dt / LOOSEN);
+    if (closing && this.#loose >= 1) this.fold = Math.max(pull, this.fold - dt * 2.5);
+    if (!closing) {
+      this.fold = Math.max(0, this.fold - dt * 2.5);
+      if (!this.fold) this.#loose = Math.max(0, this.#loose - dt / AWAKE);
+    }
+    for (const p of this.body.plates) p.fly = 1 - this.fold;
+    if (this.fold >= 1) this.stage = 'shut';
+    return this.fold >= 1;
+  }
+  /** Ладонь убрали: квадрат улетает в точку. */
+  leave() { this.stage = 'away'; this.#left = this.time; this.rings = []; }
 
   /** Потянули: объект плывёт вокруг игрока. */
   drag(dx, dy) { this.yaw += dx; this.pitch = clamp(this.pitch + dy, LOW, HIGH); }
@@ -74,6 +99,8 @@ export class Hang {
     this.#slow += (breath - this.#slow) * (1 - Math.exp(-dt / 0.12));
     if (this.stage === 'aim') {
       this.#aim(eye);
+      // Запас в 5 градусов, чтобы на границе строка не мелькала.
+      this.lost = this.look[1] < LOW - (this.lost ? 15 : 20) * RAD;
       const k = 1 - Math.exp(-dt / 0.22);
       this.yaw += (((this.look[0] - this.yaw + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * k;
       this.pitch += (clamp(this.look[1], LOW, HIGH) - this.pitch) * k;
@@ -102,6 +129,7 @@ export class Hang {
     const out = this.order.reduce((s, p) => s + p.fly, 0) / this.order.length, wait = this.stage === 'bloom' && this.time < this.#tap;
     const [haze, reach, tau] = this.stage === 'aim' ? [0.9 * smooth((this.time - 0.6) / 1.5), this.close * 1.5, 0.5]
       : wait ? [3, this.close, 0.14]
+        : this.stage === 'shut' || this.stage === 'away' ? [0, this.close, 0.3]
         : this.stage === 'bloom' ? [1.5, mix(this.close, this.full, smooth(out * 1.3)), 0.25] : [0.2 + 0.14 * this.#slow, this.full, 0.9];
     const k = 1 - Math.exp(-dt / tau);
     this.haze += (haze - this.haze) * k; this.reach += (reach - this.reach) * k;
@@ -112,20 +140,24 @@ export class Hang {
 
   /** Всё нужное для рисования. eye: поворот камеры сейчас. */
   pose(eye, lens) {
-    const face = lookAt(this.yaw, this.pitch), t = this.hung, calm = smooth(t / 1.4);
-    const at = turn(back(eye), turn(face, [0, 0, -AWAY]));
-    const yaw = this.hold ?? SWING * Math.sin((2 * Math.PI * Math.max(0, t - 1)) / ROUND) * smooth((t - 1) / 3);
-    const own = spin(1, yaw * RAD), q = mul(mul(back(eye), slerp(this.start, face, smooth(this.time / 1.2))), own), size = this.wide * (1 + 0.012 * this.#slow * calm);
+    const face = lookAt(this.yaw, this.pitch), t = this.hung, calm = smooth(t / 1.4) * (1 - smooth(this.#loose));
+    // Складываясь, объект плывёт из своего места в центр экрана и встаёт прямо.
+    const home = smooth(this.fold), near = (q) => (home ? slerp(q, [1, 0, 0, 0], home) : q);
+    const at = turn(near(mul(back(eye), face)), [0, 0, -AWAY]);
+    const yaw = this.hold ?? SWING * Math.sin((2 * Math.PI * Math.max(0, t - 1)) / ROUND) * smooth((t - 1) / 3) * (1 - home);
+    const own = spin(1, yaw * RAD), q = mul(near(mul(back(eye), slerp(this.start, face, smooth(this.time / 1.2)))), own), size = this.wide * (1 + 0.012 * this.#slow * calm);
     const [X, Y, Z] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => turn(q, v)), T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => turn(own, v)).flat();
     const { f, W, H } = lens, n = 0.1, r = 20;
     this.plates = this.body.place(calm, calm);
     // Квадрат отдаёт себя фигурам и исчезает с последней.
     const left = 1 - this.order.reduce((s, p) => s + smooth(p.fly * 1.5), 0) / this.order.length;
-    if (left > 0.001) this.plates = [...this.plates, this.#square(this.side * Math.sqrt(left) * (1 + 0.05 * this.#slow))];
+    // Улетая, убывает в одно и то же число раз за секунду, как во вступлении. Не меньше двух точек экрана.
+    const fled = this.flown, side = this.side * Math.exp(-5.2 * fled ** 1.25), dot = (2 * AWAY) / f / this.wide;
+    if (left > 0.001) this.plates = [...this.plates, this.#square(Math.max(side * Math.sqrt(left) * (1 + 0.05 * this.#slow * (1 - fled)), fled ? dot : 0))];
     this.view = {
       body: [...X.map((v) => v * size), 0, ...Y.map((v) => v * size), 0, ...Z.map((v) => v * size), 0, ...at, 1],
       proj: [(2 * f) / W, 0, 0, 0, 0, (2 * f) / H, 0, 0, 0, 0, (r + n) / (n - r), -1, 0, 0, (2 * r * n) / (n - r), 0],
-      turn: T, lit: smooth(this.time / MELT),
+      turn: T, lit: smooth(this.time / MELT) * (1 - home),
     };
     return this;
   }
@@ -151,7 +183,7 @@ export class Hang {
 
   /** Пластина под пальцем: { id, x, y } в осях объекта, или null. only: искать место только на ней. */
   find(x, y, lens, only = null) {
-    if (this.stage !== 'hang') return null;
+    if (this.stage !== 'hang' || this.fold > 0) return null;
     let best = null;
     for (const p of this.plates) {
       if (p.id < 0 || (only !== null && p.id !== only)) continue;

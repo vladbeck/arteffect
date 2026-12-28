@@ -10,7 +10,8 @@ export const PIGMENTS = {
   maroon: [112, 34, 32], ochre: [222, 160, 20], lemon: [246, 206, 72], pink: [236, 190, 204],
   green: [28, 104, 62], sage: [112, 146, 118], grey: [168, 174, 176], brown: [134, 84, 34],
 };
-export const PAPER = [238, 238, 232];
+/** Тёплый белый, общий со страницей о супрематизме. */
+export const PAPER = [239, 236, 228];
 
 const NAMES = Object.keys(PIGMENTS);
 const MAX = 15;

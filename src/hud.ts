@@ -84,9 +84,13 @@ export class Hud {
     this.arcEl.classList.toggle('on', k !== null);
     if (k !== null) this.arcEl.style.setProperty('--k', String(clamp(k, 0, 1)));
   }
-  ring(k: number | null) {
+  /** color: цвет, который кольцо сейчас ловит. want: который ищет. */
+  ring(k: number | null, color = '', want = '') {
+    if (want) this.ringEl.style.setProperty('--want', want);
     this.ringEl.classList.toggle('on', k !== null);
     if (k !== null) this.ringEl.style.setProperty('--k', String(clamp(k, 0, 1)));
+    this.ringEl.classList.toggle('catch', !!color && !!k);
+    if (color && k) this.ringEl.style.setProperty('--caught', color);
   }
 
   /** hide: насколько скрыты шкала и журнал. */

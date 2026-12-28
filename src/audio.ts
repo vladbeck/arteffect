@@ -22,6 +22,7 @@ export interface SoundState {
 
 /** Гул стоит на ре: частоты и доли обертонов. */
 const HUM = [[36.71, 0.5], [37.04, 0.42], [73.5, 0.34], [110.3, 0.2], [147, 0.13], [220.4, 0.07]];
+const BELL = [[587.33, 0.5], [588.1, 0.5], [880, 0.28], [881.3, 0.28]];
 /** Как часто будить планировщик, мс. Время нот от этого не зависит. */
 const WAKE = 25;
 
@@ -175,6 +176,9 @@ export class Sound {
     const humTone = filter('lowpass', 120, 0.7, humGain);
     const humOsc = HUM.map(([f, v]) => osc('sine', f, gain(v, humTone)));
     const breath = gain(0, humGain);
+    // Звон для динамика телефона: ре и ля, каждая нота чуть бьётся сама с собой.
+    const bell = gain(0, place);
+    for (const [f, v] of BELL) osc('sine', f, gain(v, bell));
     loop(brown, filter('bandpass', 170, 1.6, breath));
 
     // Масса в темноте идёт мимо «воды», прямо в уши.
@@ -189,7 +193,7 @@ export class Sound {
     loop(brown, scrapeTone);
 
     return {
-      master, under, world, send, place, air, humGain, humTone, humOsc, breath,
+      master, under, world, send, place, air, humGain, humTone, humOsc, breath, bell,
       around, mass, massTone, m1, m2, scrape, scrapeTone, white, limit, out,
     };
   }
@@ -216,6 +220,7 @@ export class Sound {
     for (const o of n.humOsc) set(o.detune, s.lift * 100, 0.7);
     // Мимо объекта гул грязный, прямо на него чистый.
     set(n.breath.gain, lerp(1.5, 0.12, clean) * s.noise, s.noise ? 0.2 : CFG.music.noiseFade);
+    set(n.bell.gain, 0.05 * s.hum * s.facing ** 3 * s.noise, s.noise ? 0.2 : CFG.music.noiseFade);
     set(n.air.gain, 0.05 * s.noise, s.noise ? 0.5 : CFG.music.noiseFade);
 
     set(n.under.frequency, 18000 * (260 / 18000) ** s.under, 0.35);

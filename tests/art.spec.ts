@@ -12,12 +12,15 @@ const until = (page: Page, expr: string, timeout = 20_000) =>
   page.waitForFunction(`(() => { const a = window.sup; return !!a && (${expr}); })()`, null, { timeout });
 const art = <T>(page: Page, fn: (a: Art) => T) => page.evaluate(`(${fn.toString()})(window.sup)`) as Promise<T>;
 
-/** Вступление уже пройдено: со старта сразу к созданию. */
-async function begin(page: Page) {
+/** Вступление уже пройдено: со старта сразу к созданию. fresh: окно в темноте игрок ещё не видел. */
+async function begin(page: Page, fresh = false) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.addInitScript(() => localStorage.setItem('arteffect-intro', '1'));
+  await page.addInitScript((seen) => {
+    localStorage.setItem('arteffect-intro', '1');
+    if (seen && !localStorage.getItem('arteffect-hints')) localStorage.setItem('arteffect-hints', '["look"]');
+  }, !fresh);
   await page.goto('/?test=1');
   await expect(page.getByRole('button', { name: 'Пройти вступление' })).toBeVisible();
   await page.getByRole('button', { name: 'Включить визор' }).click();
@@ -67,6 +70,9 @@ test('создание: картина, ладонь, место, возврат
   await page.keyboard.up('c');
   await until(page, "a.hang?.stage === 'away'");
   await until(page, "a.state === 'look'", 5000);
+  // Окно в темноте было только на входе.
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as unknown as { sup: { glass: { wide: number } } }).sup.glass.wide)).toBe(1);
   expect(await art(page, (a) => a.sound.playing)).toBe(false);
   await expect(journal).toContainText('Поверните мышью и замрите.');
 
@@ -140,4 +146,110 @@ test('создание: телефон почти лежит, арт снова 
   await look(20, 770);
   await until(page, "a.hang.lay === 0 && a.hang.stage === 'hang'", 5000);
   expect(errors).toEqual([]);
+});
+
+test('создание: фигура берёт главный цвет окна как есть, без палитры', async ({ page }) => {
+  await begin(page);
+  await until(page, "a.state === 'picture' && a.picture.settled");
+  await page.waitForTimeout(300);
+  // Перед камерой бирюзовая чашка на бежевой стене. Подменяем только кадр, путь цвета настоящий.
+  const [x, y] = await page.evaluate(() => {
+    interface F { visible: boolean; w: number; h: number; x: number; y: number; color: number[]; window: boolean }
+    const w = window as unknown as { sup: { picture: { stack: F[]; aspect: number } }; figure: F };
+    const { stack, aspect } = w.sup.picture;
+    const f = (w.figure = stack.filter((s) => s.visible).sort((a, b) => b.w * b.h - a.w * a.h)[0]);
+    const u = Math.min(innerWidth / Math.sqrt(aspect), innerHeight * Math.sqrt(aspect));
+    const at = [f.x * u + innerWidth / 2, f.y * u + innerHeight / 2];
+    const cup = document.createElement('canvas');
+    const g = cup.getContext('2d')!;
+    const draw = CanvasRenderingContext2D.prototype.drawImage as (...a: unknown[]) => void;
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, image: unknown, ...r: number[]) {
+      if (image instanceof HTMLCanvasElement && r.length === 8 && image.width > 300) {
+        [cup.width, cup.height] = [image.width, image.height];
+        g.fillStyle = 'rgb(205,195,180)';
+        g.fillRect(0, 0, cup.width, cup.height);
+        g.fillStyle = 'rgb(30,170,170)';
+        g.arc((at[0] / innerWidth) * cup.width, (at[1] / innerHeight) * cup.height, cup.width * 0.13, 0, 7);
+        g.fill();
+        image = cup;
+      }
+      draw.call(this, image, ...r);
+    } as typeof CanvasRenderingContext2D.prototype.drawImage;
+    return at;
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForFunction(() => (window as unknown as { figure: { window: boolean } }).figure.window);
+  await page.mouse.up();
+  const color = await page.evaluate(() => (window as unknown as { figure: { color: number[] } }).figure.color);
+  [30, 170, 170].forEach((v, i) => expect(Math.abs(color[i] - v), color.join()).toBeLessThan(5));
+});
+
+test('создание: просили подержать, а коснулись коротко', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('arteffect-hints', JSON.stringify(['look', 'more', 'less', 'tap', 'move', 'double', 'turn', 'fling'])));
+  await begin(page);
+  await until(page, "a.state === 'picture' && a.picture.settled");
+  const last = page.locator('#journal p:not(.bye)').last();
+  await expect(last).toHaveText('Подержите. Она ждёт цвета.');
+  const [x, y] = await page.evaluate(() => {
+    interface F { visible: boolean; w: number; h: number; x: number; y: number }
+    const { stack, aspect } = (window as unknown as { sup: { picture: { stack: F[]; aspect: number } } }).sup.picture;
+    const f = stack.filter((s) => s.visible).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const u = Math.min(innerWidth / Math.sqrt(aspect), innerHeight * Math.sqrt(aspect));
+    return [f.x * u + innerWidth / 2, f.y * u + innerHeight / 2];
+  });
+  await page.mouse.click(x, y);
+  await expect(last).toHaveText('Дольше. Не отпускайте.');
+  await page.mouse.down();
+  await expect(last).toHaveText('Отпустите. Она возьмёт цвет.');
+  await page.mouse.up();
+  await expect(last).toHaveText('Готово? Держите клавишу C.', { timeout: 5000 });
+});
+
+interface Glass { step: number; wide: number; asked: number }
+const glass = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { sup: { glass: Glass } }).sup.glass }));
+/** Мышь поворачивает взгляд, пока окно ждёт. */
+async function lookAround(page: Page) {
+  await page.mouse.move(120, 300);
+  await page.mouse.down();
+  for (let i = 1; i <= 50; i++) {
+    await page.mouse.move(120 + i * 12, 300);
+    await page.waitForTimeout(20);
+  }
+  await page.mouse.up();
+}
+
+test('создание: окно раскрывается от неподвижности и сжимается от движения', async ({ page }) => {
+  await begin(page, true);
+  // Не осмотрелся: ничего не снимается.
+  await page.waitForTimeout(4000);
+  expect((await glass(page)).step).toBe(0);
+  await lookAround(page);
+  await until(page, 'a.glass.wide > 0.3', 6000);
+  const wide = (await glass(page)).wide;
+  await lookAround(page);
+  expect((await glass(page)).wide).toBeLessThan(wide / 2);
+  await shot(page, 'glass');
+  expect(await art(page, (a) => a.state)).toBe('look');
+  await until(page, "a.state === 'picture'", 8000);
+  expect((await glass(page)).wide).toBeGreaterThan(0.98);
+});
+
+test('создание: мало форм, об этом сказано, и нужен другой вид', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage as (this: Worker, m: { id: number }, t?: Transferable[]) => void;
+    let first = true;
+    Worker.prototype.postMessage = function (this: Worker, m: { id: number }, t?: Transferable[]) {
+      if (!first) return send.call(this, m, t);
+      first = false;
+      setTimeout(() => this.onmessage?.(new MessageEvent('message', { data: { id: m.id, ms: 1, shapes: [] } })), 50);
+    } as typeof Worker.prototype.postMessage;
+  });
+  await begin(page);
+  const last = page.locator('#journal p:not(.bye)').last();
+  await expect(last).toHaveText('Здесь мало форм. Наведите на другое.', { timeout: 10_000 });
+  await page.waitForTimeout(3500);
+  expect((await glass(page)).step).toBe(0);
+  await lookAround(page);
+  await until(page, "a.state === 'picture'", 8000);
 });

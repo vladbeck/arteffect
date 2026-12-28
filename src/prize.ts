@@ -1,10 +1,28 @@
 import { CFG } from './config';
+import { ripple } from './enter';
 import { switchPad } from './haptics';
 import { TEXT } from './texts';
-import { apple, clamp, fromIcon } from './util';
+import { apple, clamp, fromIcon, smoothstep } from './util';
 
 /** Сколько секунд квадрат просто висит, пока он перед глазами. Потом дышит и зовёт. */
 const CALM = 7;
+/** Квадрат за нижним краем: когда и как долго он выходит сам, за сколько секунд до зова. Высота полосы в style.css. */
+const RISE = { after: 5, time: 1.8, early: 3 };
+/** Первое касание: сколько секунд квадрат едет в середину экрана. */
+const LIFT = 1.4;
+/** Квадрат виден целиком: пауза до имени, между строками и до зова. Страница сначала проступает. */
+const NAME = { after: 0.4, between: 0.4, call: 1, fresh: 3 };
+
+type Poke = [number, number];
+/** Печатается по буквам, место под текст занято сразу. */
+interface Line { done: HTMLElement; rest: HTMLElement; text: string }
+function line(el: HTMLElement, text: string): Line {
+  const [done, rest] = [0, 1].map(() => document.createElement('span'));
+  rest.className = 'rest';
+  rest.textContent = text;
+  el.append(done, rest);
+  return { done, rest, text };
+}
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -27,15 +45,28 @@ export class Prize {
   private readonly el = document.getElementById('prize')!;
 
   private typing = 0;
-  private inView = false;
+  private shown = 0;
+  private rise = 0;
+  private button: HTMLElement | null = null;
+  private hint!: HTMLElement;
+  private square!: SVGSVGElement;
+  /** Стоит там, где квадрат стоял бы без липкости. */
+  private readonly mark = Object.assign(document.createElement('i'), { className: 'mark' });
+  /** Зов внутри квадрата и подпись под ним. */
+  private call!: Line;
+  private caption: Line[] = [];
+  private under: HTMLElement[] = [];
+  /** part: виден не весь. name: печатает своё имя. open: впускает. */
+  private stage: 'part' | 'name' | 'open' = 'part';
+  private nameT = 0;
+  private lift: { t: number; from: number; to: number } | null = null;
   private waited = 0;
   private breath = 0;
-  private print: (() => void) | null = null;
-  private square: SVGSVGElement | null = null;
-  private seen: IntersectionObserver | null = null;
+  private called = false;
+  private tick = () => {};
 
-  /** next: коснулись квадрата. Он стоит здесь, палец пришёлся сюда, от -0,5 до 0,5. tick: щелчок печати. */
-  show(colors: string[], next: (square: DOMRect, poke: [number, number]) => void, tick: () => void) {
+  /** touch: коснулись квадрата, палец пришёлся сюда, от -0,5 до 0,5. next: он впускает и стоит здесь. tick: щелчок печати. */
+  show(colors: string[], touch: (poke: Poke) => void, next: (square: DOMRect, poke: Poke) => void, tick: () => void) {
     const t = TEXT.prize;
     const p = (text: string) => Object.assign(document.createElement('p'), { textContent: text });
     const [triangle, wide, narrow, half] = colors;
@@ -55,10 +86,10 @@ export class Prize {
     button.setAttribute('aria-label', `${t.square}. ${t.touch}`);
     button.tabIndex = 0;
     button.append(square);
-    const line = document.createElement('span');
     const hint = Object.assign(document.createElement('span'), { className: 'hint' });
     hint.setAttribute('aria-hidden', 'true');
-    hint.append(line);
+    const inside = document.createElement('span');
+    hint.append(inside);
     button.append(hint);
     const pad = switchPad();
     if (pad) button.append(pad);
@@ -66,73 +97,170 @@ export class Prize {
       if (e.key === 'Enter' || e.key === ' ') button.click();
     });
     button.addEventListener('click', (e) => {
+      if (!this.button) return;
+      const from = square.getBoundingClientRect();
+      const part = (v: number) => clamp(v, -0.5, 0.5);
+      // С клавиатуры касание приходится в центр.
+      const byHand = e.clientX || e.clientY;
+      const poke: Poke = byHand ? [part((e.clientX - from.left) / from.width - 0.5), part(0.5 - (e.clientY - from.top) / from.height)] : [0, 0];
+      touch(poke);
+      if (this.stage !== 'open') {
+        ripple(square, poke);
+        // Страница едет, только если видно не всё.
+        if (this.stage === 'part' && !this.lift && !this.whole()) this.raise();
+        this.shown = Math.max(this.shown, NAME.fresh);
+        return;
+      }
       // Дальше квадрат живёт поверх страницы, с того же места и вдоха. Страница под ним стоит.
       this.stop();
       this.el.classList.add('still');
       // Касания выключаем чуть позже: iPhone ещё должен отозваться вибрацией.
       setTimeout(() => this.el.classList.add('deaf'), 400);
-      const at = button.getBoundingClientRect();
-      const from = square.getBoundingClientRect();
-      const part = (v: number) => clamp(v, -0.5, 0.5);
-      // С клавиатуры касание приходится в центр.
-      const byHand = e.clientX || e.clientY;
-      next(from, byHand ? [part((e.clientX - from.left) / from.width - 0.5), part(0.5 - (e.clientY - from.top) / from.height)] : [0, 0]);
+      next(from, poke);
+      this.fade();
       square.style.visibility = hint.style.visibility = 'hidden';
-      const gone = hint.cloneNode(true) as HTMLElement;
-      gone.className = 'hint-gone';
-      Object.assign(gone.style, { visibility: 'visible', left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
-      document.body.append(gone);
-      gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => gone.remove();
-    }, { once: true });
+    });
+    this.stop();
     this.square = square;
-    this.wait(line, t.touch, button, tick);
+    this.button = button;
+    this.hint = hint;
+    this.tick = tick;
+    this.call = line(inside, t.touch);
+    this.under = t.pixel.map(() => document.createElement('p'));
+    this.caption = this.under.map((el, i) => line(el, t.pixel[i]));
+    this.stage = 'part';
+    this.lift = null;
+    this.called = false;
+    this.waited = this.breath = this.shown = this.rise = this.nameT = 0;
     const title = Object.assign(document.createElement('h2'), { textContent: t.title });
     const home = apple && !fromIcon ? t.home.map((x) => Object.assign(p(x), { className: 'home' })) : [];
-    this.el.replaceChildren(picture, title, ...t.text.map(p), button, ...t.pixel.map(p), ...home);
+    this.el.replaceChildren(picture, title, ...t.text.map(p), this.mark, button, ...this.under, ...home);
     this.el.hidden = false;
     this.el.scrollTop = 0;
     void this.el.offsetHeight;
     this.el.classList.add('on');
   }
 
-  /** Подсказка ждёт своего времени, место под неё занято. */
-  private wait(line: HTMLElement, text: string, button: Element, tick: () => void) {
-    const [done, rest] = [0, 1].map(() => document.createElement('span'));
-    rest.className = 'rest';
-    rest.textContent = text;
-    line.append(done, rest);
-    this.stop();
-    this.waited = this.breath = 0;
-    this.print = () => this.type(done, rest, text, tick);
-    this.seen = new IntersectionObserver((list) => (this.inView = list[list.length - 1].isIntersecting), { root: this.el, threshold: 0.8 });
-    this.seen.observe(button);
+  /** Надпись внутри гаснет там, где стояла. */
+  private fade() {
+    if (!this.call.done.textContent) return;
+    const at = this.hint.getBoundingClientRect();
+    const gone = this.hint.cloneNode(true) as HTMLElement;
+    gone.className = 'hint-gone';
+    Object.assign(gone.style, { visibility: 'visible', left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+    document.body.append(gone);
+    gone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => gone.remove();
   }
 
-  private type(done: HTMLElement, rest: HTMLElement, text: string, tick: () => void) {
+  /** Больше не зовёт: надпись гаснет, дыхание стихает. */
+  private hush() {
+    clearInterval(this.typing);
+    this.fade();
+    this.call.done.textContent = '';
+    this.call.rest.textContent = this.call.text;
+    this.called = false;
+    this.waited = 0;
+  }
+
+  private type({ done, rest, text }: Line, then = () => {}) {
     let n = 0;
+    clearInterval(this.typing);
     this.typing = window.setInterval(() => {
       n++;
       done.textContent = text.slice(0, n);
       rest.textContent = text.slice(n);
-      if (n % 2 && text[n - 1] !== ' ') tick();
-      if (n >= text.length) clearInterval(this.typing);
+      if (n % 2 && text[n - 1] !== ' ') this.tick();
+      if (n < text.length) return;
+      clearInterval(this.typing);
+      then();
     }, 33);
+  }
+
+  /** Видно и квадрат, и его имя. На лежащем телефоне квадрат выше экрана: хватит большей части. */
+  private whole() {
+    const view = this.el.getBoundingClientRect();
+    const box = this.square.getBoundingClientRect();
+    const seen = Math.min(view.bottom, box.bottom) - Math.max(view.top, box.top);
+    return this.under[this.under.length - 1].getBoundingClientRect().bottom <= view.bottom + 1 && seen >= Math.min(box.height * 0.9, view.height * 0.6);
+  }
+
+  /** Квадрат с подписью едет в середину экрана. */
+  private raise() {
+    this.hush();
+    const { el } = this;
+    const view = el.getBoundingClientRect();
+    const top = this.mark.getBoundingClientRect().top - view.top + parseFloat(getComputedStyle(this.button!).marginTop);
+    const bottom = this.under[this.under.length - 1].getBoundingClientRect().bottom - view.top;
+    const by = Math.max((top + bottom - view.height) / 2, bottom + 24 - view.height);
+    this.lift = { t: 0, from: el.scrollTop, to: clamp(el.scrollTop + by, 0, el.scrollHeight - el.clientHeight) };
+    // Палец важнее: игрок листает сам.
+    const drop = () => (this.lift = null);
+    for (const type of ['touchmove', 'wheel']) el.addEventListener(type, drop, { once: true, passive: true });
   }
 
   /** Каждый кадр. phase: где сейчас вдох и выдох, 0..1. Дышит так же, как во вступлении, когда ждёт касания. */
   update(dt: number, phase: number) {
-    if (this.inView) this.waited += dt;
-    if (!this.square || !this.seen || this.waited < CALM) return;
-    this.print?.();
-    this.print = null;
-    this.breath += (CFG.square.breathStrong - this.breath) * (1 - Math.exp(-dt * 1.5));
-    this.square.style.transform = `scale(${1 + this.breath * Math.sin(phase * Math.PI * 2)})`;
+    if (!this.button) return;
+    const { lift } = this;
+    if (lift) {
+      lift.t = Math.min(1, lift.t + dt / LIFT);
+      this.el.scrollTop = lift.from + (lift.to - lift.from) * smoothstep(lift.t, 0, 1);
+      if (lift.t === 1) this.lift = null;
+    }
+    this.peek(dt);
+    this.name(dt);
+    const calls = this.waited >= CALM && this.stage !== 'name' && !this.lift;
+    if (calls && !this.called) {
+      this.called = true;
+      this.type(this.call);
+    }
+    this.breath += ((calls ? CFG.square.breathStrong : 0) - this.breath) * (1 - Math.exp(-dt * (calls ? 1.5 : 5)));
+    this.square.style.transform = this.breath > 1e-4 ? `scale(${1 + this.breath * Math.sin(phase * Math.PI * 2)})` : '';
+  }
+
+  /** Виден целиком: называет себя, потом впускает. */
+  private name(dt: number) {
+    if (this.stage !== 'part' || this.lift || this.shown < NAME.fresh) return;
+    this.nameT = this.whole() ? this.nameT + dt : 0;
+    if (this.nameT < NAME.after) return;
+    this.stage = 'name';
+    this.hush();
+    const print = (i: number) =>
+      this.type(this.caption[i], () => {
+        if (i + 1 < this.caption.length) this.typing = window.setTimeout(() => print(i + 1), NAME.between * 1000);
+        else {
+          this.stage = 'open';
+          this.waited = CALM - NAME.call;
+        }
+      });
+    print(0);
+  }
+
+  /** Сколько квадрата видно. Не видно совсем: через несколько секунд он выходит из-за края сам. */
+  private peek(dt: number) {
+    const { button, hint } = this;
+    if (!button) return;
+    this.shown += dt;
+    const side = button.offsetHeight;
+    const css = getComputedStyle(button);
+    // Липкость отсчитывается от поля страницы, а не от края экрана.
+    const strip = side + parseFloat(css.bottom) + parseFloat(getComputedStyle(this.el).paddingBottom);
+    const natural = this.el.getBoundingClientRect().bottom - this.mark.getBoundingClientRect().top - parseFloat(css.marginTop);
+    if (!this.rise && this.shown > RISE.after && natural < strip) this.rise = 1e-3;
+    if (this.rise && this.rise < 1) {
+      this.rise = Math.min(1, this.rise + dt / RISE.time);
+      if (this.rise === 1) this.waited = Math.max(this.waited, CALM - RISE.early);
+    }
+    // Липкость держит полосу всегда, до выхода её прячет сдвиг.
+    const seen = Math.max(natural, strip * smoothstep(this.rise, 0, 1));
+    button.style.transform = this.rise < 1 ? `translateY(${Math.max(natural, strip) - seen}px)` : '';
+    button.style.setProperty('--out', String(clamp(seen / strip, 0, 1)));
+    hint.style.height = `${clamp(seen, 0, side)}px`;
+    if (seen >= strip) this.waited += dt;
   }
 
   private stop() {
-    this.seen?.disconnect();
-    this.seen = null;
-    this.inView = false;
+    this.button = null;
     clearInterval(this.typing);
   }
 

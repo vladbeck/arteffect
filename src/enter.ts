@@ -81,6 +81,56 @@ export function prepareEnter() {
   ready = { canvas, gl, draw };
 }
 
+/** Квадрат отходит от пальца назад. Та же пружина, что у квадрата во вступлении. */
+function spring() {
+  let bend = 0;
+  let speed = CFG.square.push * Math.E * 7;
+  return (dt: number) => {
+    for (let i = 0; i < 3; i++) {
+      speed += (-49 * bend - 14 * speed) * (dt / 3);
+      bend += speed * (dt / 3);
+    }
+    return bend;
+  };
+}
+
+/** Волна, которая идёт сейчас: новая её сменяет. */
+let calm = () => {};
+
+/** Волна по квадрату на странице, сам он остаётся на месте. Страница под ним может ехать. */
+export function ripple(square: SVGElement, poke: number[]) {
+  calm();
+  prepareEnter();
+  const wave = ready;
+  if (!wave) return;
+  const push = spring();
+  let t = 0;
+  let last = performance.now();
+  let id = 0;
+  const draw = (dt: number) => {
+    t += dt;
+    const r = square.getBoundingClientRect();
+    const side = r.width * (1 - push(dt));
+    wave.draw({ x: r.left + r.width / 2, y: r.top + r.height / 2, side, age: t, poke, force: 1 - smoothstep(t, RIPPLE * 0.6, RIPPLE * 1.5) });
+  };
+  const frame = (now: number) => {
+    draw(Math.min(Math.max(now - last, 0) / 1000, 0.05));
+    last = now;
+    if (t < RIPPLE * 1.5) id = requestAnimationFrame(frame);
+    else calm();
+  };
+  calm = () => {
+    cancelAnimationFrame(id);
+    wave.canvas.remove();
+    square.style.visibility = '';
+    calm = () => {};
+  };
+  draw(0);
+  document.body.append(wave.canvas);
+  square.style.visibility = 'hidden';
+  id = requestAnimationFrame(frame);
+}
+
 /**
  * Касание чёрного квадрата, как первое во вступлении: волна от пальца, квадрат отходит назад.
  * Затем он вырастает на весь экран, в полной темноте меняются сцены, и темнота тает.
@@ -91,7 +141,8 @@ export function enter(from: DOMRect | null, poke: number[], dark: () => boolean)
   const base = from?.width || 2;
   const x0 = from ? from.left + base / 2 : innerWidth / 2;
   const y0 = from ? from.top + base / 2 : innerHeight / 2;
-  const ripple = from ? RIPPLE : 0;
+  const wait = from ? RIPPLE : 0;
+  calm();
   prepareEnter();
   const wave = ready;
   ready = null;
@@ -101,11 +152,11 @@ export function enter(from: DOMRect | null, poke: number[], dark: () => boolean)
   document.body.append(wave ? wave.canvas : night);
 
   let bend = 0;
-  let speed = from ? CFG.square.push * Math.E * 7 : 0;
+  const push = from ? spring() : () => 0;
   let t = 0;
   let last = performance.now();
   const draw = () => {
-    const k = clamp((t - ripple) / GROW, 0, 1);
+    const k = clamp((t - wait) / GROW, 0, 1);
     const grow = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2;
     // Запас: панель Safari может спрятаться, пока квадрат растёт.
     const side = lerp(base * (1 - bend), Math.max(innerWidth, innerHeight) * 1.4, grow);
@@ -118,12 +169,8 @@ export function enter(from: DOMRect | null, poke: number[], dark: () => boolean)
     const dt = Math.min(Math.max(now - last, 0) / 1000, 0.05);
     last = now;
     t += dt;
-    // Та же пружина, что у квадрата во вступлении.
-    for (let i = 0; i < 3; i++) {
-      speed += (-49 * bend - 14 * speed) * (dt / 3);
-      bend += speed * (dt / 3);
-    }
-    if (t < ripple + GROW) {
+    bend = push(dt);
+    if (t < wait + GROW) {
       draw();
       requestAnimationFrame(frame);
     } else finish();

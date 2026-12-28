@@ -69,12 +69,12 @@ test('игра проходится от входа до финала', async ({
   await shot(page, '2-signal');
   await page.waitForTimeout(700);
   // Резкое движение прогоняет объект
-  const before = await page.evaluate(() => window.ostatok.game.monument.reveal);
+  const before = await page.evaluate(() => window.ostatok.game.shown);
   expect(before).toBeGreaterThan(0.15);
   await turn(page, yaw, yaw + 25, 8, 250);
   await turn(page, yaw + 25, yaw, 8, 250);
-  expect(await page.evaluate(() => window.ostatok.game.monument.reveal)).toBeLessThan(before);
-  await until(page, 'g.monument.reveal > 0.55');
+  expect(await page.evaluate(() => window.ostatok.game.shown)).toBeLessThan(before);
+  await until(page, 'g.shown > 0.55');
   await shot(page, '2-signal-reveal');
   await until(page, 'g.scene === 3');
   await page.waitForTimeout(3000);
@@ -153,11 +153,11 @@ test('игра проходится от входа до финала', async ({
   await shot(page, '7-prize-a');
   await page.setViewportSize({ width: 375, height: 600 });
   await shot(page, '7-prize-b-small');
-  // Квадрат сначала просто висит, через семь секунд перед глазами зовёт.
+  // Пролистали: квадрат виден целиком, называет себя и только потом зовёт.
   const square = page.getByRole('button', { name: 'Чёрный квадрат' });
-  await square.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(3000);
-  expect(await page.locator('#prize .square').evaluate((e) => (e as unknown as SVGElement).style.transform)).toBe('');
+  await page.locator('#prize').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+  await expect(page.locator('#prize .hint span span').first()).toHaveText('');
+  await expect(page.locator('#prize .touch ~ p').nth(1).locator('span').first()).toHaveText('Одна форма, один цвет. Первый пиксель.', { timeout: 7000 });
   await expect(page.locator('#prize .hint span span').first()).toHaveText('Коснитесь его.', { timeout: 7000 });
   await shot(page, '7-prize-c-small-bottom');
   // Касание ведёт к созданию артов, вступление освобождает экран.
@@ -196,8 +196,8 @@ test('подсказки, «Пропустить» и почти неподви�
   await speed(page, 6);
   await until(page, 'g.scene === 2');
   await page.evaluate(() => window.ostatok.game.go(4, 0));
-  await expect(page.locator('#journal')).toContainText('Утро было тёплого цвета.', { timeout: 20_000 });
-  await expect(page.locator('#journal')).toContainText('Покажите визору что-нибудь жёлтое.', { timeout: 20_000 });
+  await expect(page.locator('#journal')).toContainText('Цвет не в ней. Он вокруг вас.', { timeout: 20_000 });
+  await expect(page.locator('#journal')).toContainText('Наведите визор на что-нибудь жёлтое.', { timeout: 20_000 });
   await turn(page, 0, 66, 10, 800);
   const skip = page.getByRole('button', { name: 'Пропустить' });
   await expect(skip).toBeVisible({ timeout: 30_000 });
@@ -332,4 +332,125 @@ test('телефонный путь: камера, датчики и напра�
   await page.screenshot({ path: `${SHOTS}/8-phone-debug.png` });
   expect(errors).toEqual([]);
   await browser.close();
+});
+
+test('поиск объекта: игрок крутится, видит силуэт, останавливается по подсказке', async ({ page }) => {
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await page.waitForFunction(() => window.ostatok?.game.scene === 1);
+  // Кружит 30° в секунду, телефон чуть ниже объекта. Увидел «Он здесь. Замрите.»: встал.
+  await page.evaluate(() => {
+    const { game, orientation } = window.ostatok;
+    const w = window as unknown as { most: number; early: number };
+    game.go(2);
+    w.most = w.early = 0;
+    let yaw = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const told = document.querySelector('#journal')!.textContent!.includes('Он здесь. Замрите.');
+      if (!told) {
+        yaw += ((now - last) / 1000) * 30;
+        w.most = Math.max(w.most, game.monument.reveal);
+        w.early = Math.max(w.early, game.shown);
+      }
+      last = now;
+      orientation.lookAt(yaw, -8);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  await until(page, 'g.scene === 3');
+  const { most, early } = await page.evaluate(() => {
+    const w = window as unknown as { most: number; early: number };
+    return { most: w.most, early: w.early };
+  });
+  expect(most, 'силуэт мелькает на ходу').toBeGreaterThan(0.3);
+  expect(early, 'на ходу объект не находится').toBeLessThan(0.05);
+});
+
+test('поиск объекта: подсказка про высоту и повтор', async ({ page }) => {
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await page.waitForFunction(() => window.ostatok?.game.scene === 1);
+  await page.evaluate(() => {
+    const { game, orientation } = window.ostatok;
+    game.go(2);
+    orientation.lookAt((game as unknown as { yaw: number }).yaw, -45);
+  });
+  await speed(page, 6);
+  const last = page.locator('#journal p').last();
+  await expect(last).toHaveText('Поднимите визор.', { timeout: 10_000 });
+  await page.evaluate(() => window.ostatok.orientation.lookAt((window.ostatok.game as unknown as { yaw: number }).yaw - 90, 0));
+  await expect(last).toHaveText('Повернитесь направо, пока гул не станет чистым. Замрите.', { timeout: 10_000 });
+  await until(page, 'g.t > 87');
+  await expect(last).toHaveText('Справа громче.', { timeout: 5000 });
+});
+
+test('последняя страница: первое касание полосы поднимает квадрат, он называет себя, второе впускает', async ({ page }) => {
+  // Высота Safari на iPhone: квадрата на первом экране нет.
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await page.waitForFunction(() => window.ostatok?.game.scene === 1);
+  await page.evaluate(() => window.ostatok.game.go(7));
+  await speed(page, 6);
+  const button = page.locator('#prize .touch');
+  await button.waitFor({ state: 'attached', timeout: 20_000 });
+  await speed(page, 1);
+  const seen = () => button.evaluate((e) => innerHeight - e.getBoundingClientRect().top);
+  expect(await seen(), 'сначала страница чистая').toBeLessThan(1);
+  await expect.poll(seen, { timeout: 12_000 }).toBeCloseTo(96, 0);
+  await expect(page.locator('#prize .hint span span').first()).toHaveText('Коснитесь его.', { timeout: 7000 });
+  expect(await page.locator('#prize').evaluate((e) => e.scrollTop)).toBe(0);
+  await shot(page, '7-prize-d-rise');
+  // Первое касание не впускает: страница подвозит квадрат целиком, вместе с подписью.
+  const name = page.locator('#prize .touch ~ p').first().locator('span').first();
+  await expect(name).toHaveText('');
+  await page.mouse.click(196, 620);
+  await expect.poll(seen).toBeGreaterThan(252);
+  // Пока он печатает имя, касания отзываются, но не впускают.
+  await button.click();
+  await expect(name).toHaveText('«Чёрный квадрат» Малевича, 1915.', { timeout: 7000 });
+  await button.click();
+  await page.waitForTimeout(300);
+  expect(await page.locator('#prize').getAttribute('class')).toBe('on');
+  await expect(page.locator('#prize .hint span span').first()).toHaveText('Коснитесь его.', { timeout: 7000 });
+  await shot(page, '7-prize-e-named');
+  await button.click();
+  await page.waitForFunction(() => (window as unknown as { sup?: { state: string } }).sup?.state === 'look', null, { timeout: 10_000 });
+});
+
+test('цвет: на касание бесцветной фигуры отвечают словами, кольцо берёт найденный цвет', async ({ page }) => {
+  await page.goto('/?test=1');
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await page.waitForFunction(() => window.ostatok?.game.scene === 1);
+  await page.evaluate(() => {
+    const { game, orientation } = window.ostatok;
+    game.go(4);
+    orientation.lookAt((game as unknown as { yaw: number }).yaw, 11);
+  });
+  const poke = async () => {
+    const [x, y] = await page.evaluate(() => {
+      const g = window.ostatok.game as unknown as { monument: { area(i: number, cam: unknown, w: number, h: number): number[][] }; cam: unknown };
+      const a = g.monument.area(0, g.cam, innerWidth, innerHeight);
+      return [0, 1].map((k) => a.reduce((s, q) => s + q[k], 0) / a.length);
+    });
+    await page.mouse.click(x, y);
+  };
+  const last = page.locator('#journal p').last();
+  // Фигура должна появиться на экране.
+  await until(page, 'g.phaseT > 0.5');
+  await poke();
+  await until(page, 'g.phaseT > 3.2');
+  await expect(last).toHaveText('Ему нужен цвет утреннего солнца.');
+  await poke();
+  await expect(last).toHaveText('Цвет не в ней. Он вокруг вас.');
+  await page.waitForTimeout(3300);
+  await poke();
+  await expect(last).toHaveText('Наведите визор на что-нибудь жёлтое.');
+  expect(await page.evaluate(() => (window.ostatok.game as unknown as { phaseT: number }).phaseT)).toBeLessThan(15);
+  await page.evaluate(() => window.ostatok.orientation.lookAt(-35, 0));
+  await expect(page.locator('#ring')).toHaveClass(/catch/);
+  const [r, , b] = await page.locator('#ring .run').evaluate((e) => getComputedStyle(e).stroke.match(/\d+/g)!.map(Number));
+  expect(r - b, 'кольцо жёлтое').toBeGreaterThan(90);
 });

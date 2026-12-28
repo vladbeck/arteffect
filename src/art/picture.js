@@ -3,7 +3,7 @@ import { PIGMENTS, layers, outline } from './compose.js';
 import { INK } from './space.js';
 
 export const MIN = 5, MAX = 15, START = 9;
-const GROW = 0.45, HOLD = 1.25, FLY = 1.15, SNAP = 4;
+const GROW = 0.45, HOLD = 1.25, FLY = 1.15;
 const FORMS = ['rect', 'strip', 'line', 'tri', 'circle', 'half'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -45,7 +45,7 @@ class Figure {
     this.w = shape.w; this.h = shape.h; this.a = this.ta = shape.a; this.flip = shape.flip;
     this.x = this.tx = shape.x; this.y = this.ty = shape.y;
     this.vx = this.vy = 0;
-    this.color = PIGMENTS[shape.color]; this.pigment = shape.color; this.paint = 1;
+    this.color = PIGMENTS[shape.color]; this.paint = 1;
     this.from = shape.from;
     this.visible = index < START;
     this.show = 0; this.held = false; this.window = false; this.flying = false;
@@ -108,8 +108,9 @@ class Figure {
     return this.color.map((v, i) => Math.round(mix(this.was[i], v, this.paint)));
   }
 
-  dye(name) {
-    this.was = this.rgb; this.color = PIGMENTS[name]; this.pigment = name; this.paint = 0;
+  /** rgb: 0–255, любой цвет, не только пигмент. */
+  dye(rgb) {
+    this.was = this.rgb; this.color = rgb; this.paint = 0;
   }
 }
 
@@ -125,10 +126,6 @@ export class Picture {
     const order = layers(shapes);
     this.figures = shapes.map((s, i) => new Figure(s, i, order.indexOf(s)));
     this.stack = [...this.figures].sort((a, b) => a.z - b.z);
-    // Общая ось: по четверному углу, чтобы стороны и поперечины считались вместе. Круги не в счёт.
-    let c = 0, s = 0;
-    for (const f of this.figures) if (f.form !== 'circle') { const q = (f.a * Math.PI) / 45; c += f.w * f.h * Math.cos(q); s += f.w * f.h * Math.sin(q); }
-    this.axis = (Math.atan2(s, c) * 45) / Math.PI;
   }
 
   get settled() { return this.age > HOLD + FLY + (START - 1) * 0.05; }
@@ -160,12 +157,8 @@ export class Picture {
     });
   }
 
-  /** Поворот фигуры к углу a. Рядом с общей осью или поперёк неё встаёт точно. Правда: только что встала. */
-  twist(f, a) {
-    const line = this.axis + 90 * Math.round((a - this.axis) / 90), snap = Math.abs(a - line) < SNAP && f.form !== 'circle', fresh = snap && f.ta !== line;
-    f.ta = snap ? line : a;
-    return fresh;
-  }
+  /** Поворот фигуры к углу a: ровно за пальцами. */
+  twist(f, a) { f.ta = a; }
 
   /** Готовая картина для пространства: видимые фигуры снизу вверх, без вздохов и поворотов на лету. */
   plates() {

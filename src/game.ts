@@ -10,7 +10,7 @@ import type { Orientation } from './input/orientation';
 import { Touch, type Touchable } from './input/touch';
 import { Prize } from './prize';
 import { TEXT } from './texts';
-import { clamp, degToRad, dirFrom, ease, forwardOf, lerp, radToDeg, smoothstep, wrapDeg, yawOf } from './util';
+import { clamp, degToRad, dirFrom, ease, forwardOf, lerp, pitchOf, radToDeg, smoothstep, wrapDeg, yawOf } from './util';
 import { enrich, Vision } from './vision';
 import { Backdrop } from './world/backdrop';
 import { Gaze } from './world/gaze';
@@ -37,6 +37,16 @@ export class Game implements Touchable {
   step = 0;
   phase: Phase = 'seek';
   hold = 0;
+  /** Сцена 2: насколько объект найден, мелькнувший силуэт, проходы мимо. */
+  shown = 0;
+  private glimpse = 0;
+  private passes = 0;
+  private wasNear = false;
+  /** Сцена 4: касания бесцветной детали, сколько ответов дано и когда. */
+  private taps = 0;
+  private told = 0;
+  private toldAt = 0;
+  private toldHere = 0;
   darkCount = 0;
   darkDone = false;
   /** Сколько касаний квадрата засчитано: 0..3. */
@@ -233,7 +243,11 @@ export class Game implements Touchable {
   private prepare(n: number) {
     if (n >= 2 && !this.calibrated) this.finishCalibration();
     if (n >= 2) this.square.group.visible = false;
-    if (n === 2) this.monument.reveal = 0;
+    if (n === 2) {
+      this.monument.reveal = this.shown = this.glimpse = this.passes = 0;
+      this.wasNear = false;
+      this.toldHere = -CFG.signal.passedEvery;
+    }
     if (n >= 3 && n < 7) {
       this.monument.reveal = 1;
       this.monument.fold = 0;
@@ -283,7 +297,8 @@ export class Game implements Touchable {
     this.phase = 'seek';
     this.phaseT = 0;
     this.hold = 0;
-    this.hints = 0;
+    this.hints = this.taps = this.told = 0;
+    this.toldAt = 0;
     this.monument.waiting = i;
     this.monument.spin = SPIN[i];
     for (let k = i; k < COLORS; k++) this.monument.setFill(k, 0);
@@ -331,7 +346,20 @@ export class Game implements Touchable {
     this.monument.lean(hit.piece, hit);
     this.haptics.tap(hit.piece);
     this.sound.metal.strike(hit.piece, hit.along, this.voiced(hit.piece));
+    if (!this.voiced(hit.piece)) this.explain();
     return hit.piece;
+  }
+  /** Касаются бесцветной детали: значит, непонятно, откуда берётся цвет. */
+  private explain() {
+    const h = CFG.hints;
+    if (this.scene !== 4 || this.phase !== 'seek' || ++this.taps < h.taps) return;
+    // У первой детали эту строку могло напечатать и время.
+    if (this.step === 0) this.told = Math.max(this.told, this.hints);
+    if (this.told >= 2 || this.hints >= 2 || this.phaseT < this.toldAt + h.gap) return;
+    this.toldAt = this.phaseT;
+    this.told++;
+    this.hints = this.told;
+    this.hud.log(this.told === 1 ? TEXT.around : TEXT.pieces[this.step][2]);
   }
   /** Чёрный квадрат: засчитанное касание, слабый толчок или мимо (false). */
   private pressSquare(x: number, y: number) {
@@ -446,7 +474,10 @@ export class Game implements Touchable {
   }
   /** Угол между взглядом и объектом. */
   private offAngle() {
-    const e = this.scene >= 6 ? CFG.square.elevation : CFG.object.elevation;
+    // Пока ищут, важна сторона, а не высота.
+    const e = this.scene >= 6 ? CFG.square.elevation
+      : this.scene === 2 ? clamp(pitchOf(this.look), CFG.signal.pitch[0], CFG.signal.pitch[1])
+      : CFG.object.elevation;
     return radToDeg(this.look.angleTo(dirFrom(this.yaw, e, this.tmp)));
   }
   private pan() {
@@ -471,24 +502,42 @@ export class Game implements Touchable {
     const c = CFG.signal;
     const relax = this.t > c.relaxAt ? 1.8 : 1;
     const near = this.offAngle() < c.lookDeg * relax;
-    const m = this.monument;
-    if (this.orient.speed > c.meltSpeed) m.reveal -= dt * 1.4;
-    else if (near && this.orient.speed < c.stillSpeed * relax) m.reveal += dt / c.revealTime;
-    else m.reveal -= dt * (near ? 0.1 : 0.35);
-    m.reveal = clamp(m.reveal, 0, 1);
+    const { speed } = this.orient;
+    if (speed > c.meltSpeed) this.shown -= dt * 1.4;
+    else if (near && speed < c.stillSpeed * relax) this.shown += dt / c.revealTime;
+    else this.shown -= dt * (near ? 0.1 : 0.35);
+    this.shown = clamp(this.shown, 0, 1);
+    // Взгляд проходит мимо: силуэт проступает сразу и тает, если не остановиться.
+    const seen = near ? c.glimpse.level * (1 - smoothstep(speed, c.glimpse.speed[0], c.glimpse.speed[1])) : 0;
+    this.glimpse += (seen - this.glimpse) * ease(dt, seen > this.glimpse ? 0.12 : 0.45);
+    this.monument.reveal = Math.max(this.shown, this.glimpse);
 
-    if (this.hints < 2 && this.t > c.hintAt[this.hints]) {
-      const d = this.delta();
-      const where = near ? 'here' : d > 0 ? 'right' : 'left';
-      this.hud.log(TEXT.signalHints[where][this.hints++]);
+    if (near && !this.wasNear && this.passes >= c.passes && this.t > this.toldHere + c.passedEvery) {
+      this.toldHere = this.t;
+      this.hud.log(TEXT.signalHints.passed);
     }
-    if (m.reveal >= 1) this.go(3);
+    if (!near && this.wasNear) this.passes++;
+    this.wasNear = near;
+
+    const next = c.hintAt[this.hints] ?? c.hintAt[1] + (this.hints - 1) * c.hintEvery;
+    if (this.t > next) {
+      const lines = TEXT.signalHints;
+      const d = this.delta();
+      const pitch = pitchOf(this.look);
+      const beside = Math.abs(d) < c.lookDeg * relax;
+      if (beside && !near) this.hud.log(pitch < c.pitch[0] ? lines.low : lines.high);
+      else this.hud.log(lines[near ? 'here' : d > 0 ? 'right' : 'left'][this.hints % 2]);
+      this.hints++;
+    }
+    if (this.shown >= 1) this.go(3);
   }
 
   /** Подсказки каждые 40 секунд, через две минуты строка «Пропустить». */
   private guide(lines: string[], piece: number, time: number, skip: () => void) {
-    if (this.hints < 2 && time > CFG.hints.every * (this.hints + 1)) {
+    const first = this.scene === 4 && piece === 0;
+    if (this.hints < 2 && time > (first ? CFG.hints.first[this.hints] : CFG.hints.every * (this.hints + 1))) {
       this.hints++;
+      this.toldAt = time;
       this.hud.log(lines[this.hints]);
     } else if (this.hints === 2 && time > CFG.hints.skipAt) {
       this.hints++;
@@ -511,7 +560,10 @@ export class Game implements Touchable {
       this.vision.target = armed ? i : -1;
       const ok = armed && !this.vision.closed && this.vision.fraction >= c.minFraction;
       this.hold = clamp(this.hold + (ok ? dt / c.holdTime : -dt / 1.2), 0, 1);
-      this.hud.ring(armed ? this.hold : null);
+      const css = (rgb: number[]) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(' ')})`;
+      // Искатель чуть светлее краски: тонкая линия иначе темнеет на фоне.
+      const want = c.ranges[i].fallback.map((v) => lerp(v, 1, 0.22));
+      this.hud.ring(armed ? this.hold : null, css(enrich(this.vision.color)), css(want));
       this.guide(TEXT.pieces[i], i, this.phaseT, () => this.take(c.ranges[i].fallback));
       if (this.hold >= 1) this.take(enrich(this.vision.color));
     } else if (this.phase === 'drain') {
@@ -660,10 +712,11 @@ export class Game implements Touchable {
       return `rgb(${[c.r, c.g, c.b].map((v) => Math.round(v * 255)).join(' ')})`;
     });
     this.onPassed();
-    this.prize.show(css, (square, poke) => {
+    this.prize.show(css, (poke) => {
       this.haptics.tap(SLAB);
-      // Звук третьего касания: металл, потом глухой удар.
       this.sound.metal.strike(SLAB, poke[0] + 0.5, true);
+    }, (square, poke) => {
+      // Звук третьего касания: металл, потом глухой удар.
       setTimeout(() => this.sound.pop(), 600);
       this.leave(square, poke);
     }, () => this.sound.tick());
@@ -693,8 +746,8 @@ export class Game implements Touchable {
     const p = dirFrom(this.yaw, CFG.object.elevation, this.tmp).multiplyScalar(60).project(this.cam);
     const spot = u.spot.value as Vector2;
     if (facing) spot.set((p.x * this.cam.aspect) / 2, p.y / 2);
-    const air = this.scene === 2 ? 1 - this.monument.reveal * 0.8 : this.scene >= 3 && this.scene < 6 ? 0.2 : 0;
-    u.haze.value += ((facing ? air : 0) - u.haze.value) * ease(dt, 0.6);
+    const air = this.scene === 2 ? 1 - this.shown * 0.8 + this.glimpse * 1.6 : this.scene >= 3 && this.scene < 6 ? 0.2 : 0;
+    u.haze.value += ((facing ? air : 0) - u.haze.value) * ease(dt, this.scene === 2 ? 0.25 : 0.6);
     if (facing) u.drainDir.value.copy(spot).normalize();
     else u.drainDir.value.set(this.delta() > 0 ? 0.95 : -0.95, 0.3);
 
@@ -733,7 +786,8 @@ export class Game implements Touchable {
       still: this.orient.speed < CFG.signal.stillSpeed,
       jerk: this.orient.speed > CFG.signal.meltSpeed,
       slide: this.darkCount / CFG.dark.holdTime,
-      reveal: this.monument.reveal,
+      // Аккорд растёт с настоящим появлением, а не с мелькнувшим силуэтом.
+      reveal: this.scene === 2 ? this.shown : this.monument.reveal,
       rung: this.rung,
     };
   }

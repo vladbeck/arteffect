@@ -53,8 +53,43 @@ function pigment([L, a, b], used) {
   return NAMES[best];
 }
 
-/** Ближайший пигмент к среднему цвету окна, 0–255. */
-export const nearestPigment = (r, g, b) => pigment(toLab(...[r, g, b].map((v) => clamp(Math.round(v), 0, 255))), {});
+/** Главный цвет окна, 0–255: самое большое пятно близких оттенков, как есть, без палитры.
+ * data: RGBA квадрата, прозрачное не считается. Центр весит больше краёв. Пусто: null. */
+export function mainColor(data, side) {
+  const px = [], bins = new Map();
+  for (let i = 0; i < side * side; i++) {
+    const alpha = data[i * 4 + 3];
+    if (alpha < 128) continue;
+    const rgb = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]], [L, a, b] = toLab(...rgb);
+    const r2 = (((i % side) + 0.5) / side - 0.5) ** 2 + ((Math.floor(i / side) + 0.5) / side - 0.5) ** 2;
+    // Тень на том же предмете меняет светлоту, поэтому она весит вдвое меньше оттенка.
+    const p = { rgb, at: [L * 0.5, a, b], w: Math.exp(-r2 * 5) };
+    px.push(p);
+    const key = p.at.map((v) => Math.round(v / 8)).join();
+    const bin = bins.get(key) ?? { w: 0, at: [0, 0, 0] };
+    bin.w += p.w; p.at.forEach((v, k) => { bin.at[k] += v * p.w; });
+    bins.set(key, bin);
+  }
+  if (!px.length) return null;
+  /** Вес и середина точек не дальше reach от at. */
+  const around = (at, reach) => {
+    let w = 0; const mid = [0, 0, 0], rgb = [0, 0, 0];
+    for (const p of px) {
+      if (Math.hypot(p.at[0] - at[0], p.at[1] - at[1], p.at[2] - at[2]) > reach) continue;
+      w += p.w;
+      for (let k = 0; k < 3; k++) { mid[k] += p.at[k] * p.w; rgb[k] += p.rgb[k] * p.w; }
+    }
+    return { w, at: w ? mid.map((v) => v / w) : at, rgb: rgb.map((v) => Math.round(v / w)) };
+  };
+  // Начинаем с самых полных клеток и сползаем к середине пятна.
+  const tops = [...bins.values()].sort((p, q) => q.w - p.w).slice(0, 6).map((b) => {
+    let spot = around(b.at.map((v) => v / b.w), 14);
+    for (let k = 0; k < 4; k++) spot = around(spot.at, 14);
+    return spot;
+  });
+  const top = tops.reduce((p, q) => (q.w > p.w ? q : p));
+  return around(top.at, 9).w ? around(top.at, 9).rgb : top.rgb;
+}
 
 /** Обратно в цвет экрана: таким фигура вырастает из предмета. */
 function toRgb([L, a, b]) {

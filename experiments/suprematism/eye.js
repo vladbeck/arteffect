@@ -1,5 +1,6 @@
 // Что видит страница: камера телефона или фото на Mac. Скопировано из игры и упрощено.
 // Кадр живёт только в памяти.
+import { mul, slerp } from './hang.js';
 
 const WANT = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
 
@@ -92,6 +93,8 @@ export class Watch {
 /** Датчики: скорость поворота и крен вправо-влево. */
 export class Motion {
   ready = false; speed = 0; lean = 0;
+  /** Поворот камеры в мире, сглаженный. Нет датчиков: null. */
+  view = null;
   #q = null; #last = null;
 
   /** Вызывать прямо в нажатии: iOS требует жест. */
@@ -121,5 +124,9 @@ export class Motion {
       this.speed += ((2 * Math.acos(dot) * 180) / Math.PI / dt - this.speed) * (1 - Math.exp(-dt / 0.14));
     }
     this.#last = this.#q;
+    // Экран мог лечь на бок: поворот вокруг оси взгляда.
+    const h = -((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 360, q = mul(this.#q, [Math.cos(h), 0, 0, Math.sin(h)]);
+    // Стоит: гасим дрожь датчика. Движется: идём следом без отставания.
+    this.view = this.view ? slerp(this.view, q, 1 - Math.exp(-dt / (this.speed > 25 ? 0.018 : 0.07))) : q;
   }
 }

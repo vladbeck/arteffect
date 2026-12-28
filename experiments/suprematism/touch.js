@@ -1,10 +1,11 @@
-// Жесты: тап, двойной тап, потянул, смахнул, подержал. Плюс вибрация, как в игре.
+// Жесты: тап, двойной тап, потянул, повернул вторым пальцем, смахнул, подержал. Плюс вибрация, как в игре.
 
 const SLOP = 10, HOLD = 500, DOUBLE = 320, FLING = 0.9, MIN = 48;
 
 /**
  * to.find(x, y, min) -> фигура или undefined
  * to.press(f), to.tap(f), to.double(f), to.move(f, dx, dy), to.drop(f), to.cancel(f), to.fling(f, vx, vy), to.hold(f), to.release(f, taken)
+ * to.twist(f, градусы): поворот от начала жеста. to.wheel(f, шаг): колесо мыши.
  * Координаты и скорости в точках экрана.
  */
 export class Touch {
@@ -19,6 +20,7 @@ export class Touch {
     addEventListener('pointercancel', (e) => this.#cancel(e.pointerId));
     addEventListener('blur', () => this.clear());
     document.addEventListener('visibilitychange', () => this.clear());
+    stage.addEventListener('wheel', (e) => { e.preventDefault(); const f = this.to.find(e.clientX, e.clientY, MIN); if (f && !this.active) this.to.wheel(f, e.deltaY || e.deltaX); }, { passive: false });
     // Ни выделения, ни увеличения, ни системного меню.
     for (const t of ['contextmenu', 'selectstart', 'gesturestart', 'dragstart']) stage.addEventListener(t, (e) => e.preventDefault());
   }
@@ -28,15 +30,32 @@ export class Touch {
 
   #down(e) {
     if (e.button !== 0) return;
-    const now = performance.now(), figure = this.to.find(e.clientX, e.clientY, MIN);
+    const now = performance.now();
+    // Одну фигуру уже держат: второй палец её вращает, где бы он ни был.
+    const main = [...this.#fingers.values()].find((f) => f.figure);
+    if (main) {
+      const helper = { x: e.clientX, y: e.clientY };
+      this.#fingers.set(e.pointerId, helper);
+      if (!main.held && !main.helper) { main.helper = helper; main.moved = main.twisted = true; main.sum = main.sum ?? 0; main.angle = this.#angle(main); }
+      return;
+    }
+    const figure = this.to.find(e.clientX, e.clientY, MIN);
     // Палец мимо фигур тоже считается: пока он на экране, наклон молчит.
-    this.#fingers.set(e.pointerId, { figure, x0: e.clientX, y0: e.clientY, at: now, trail: [[e.clientX, e.clientY, now]] });
+    this.#fingers.set(e.pointerId, { figure, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: now, trail: [[e.clientX, e.clientY, now]] });
     if (figure) this.to.press(figure);
   }
 
   #move(e) {
     const f = this.#fingers.get(e.pointerId);
-    if (!f?.figure) return;
+    if (!f) return;
+    f.x = e.clientX; f.y = e.clientY;
+    const main = f.figure ? f : [...this.#fingers.values()].find((m) => m.helper === f);
+    if (main?.helper) {
+      const a = this.#angle(main);
+      main.sum += ((a - main.angle + 540) % 360) - 180; main.angle = a;
+      this.to.twist(main.figure, main.sum);
+    }
+    if (!f.figure) return;
     const now = performance.now(), dx = e.clientX - f.x0, dy = e.clientY - f.y0;
     f.trail.push([e.clientX, e.clientY, now]);
     while (f.trail.length > 2 && now - f.trail[0][2] > 90) f.trail.shift();
@@ -44,15 +63,19 @@ export class Touch {
     if (f.moved) this.to.move(f.figure, dx, dy);
   }
 
+  #angle(f) { return (Math.atan2(f.helper.y - f.y, f.helper.x - f.x) * 180) / Math.PI; }
+  #free(f) { for (const m of this.#fingers.values()) if (m.helper === f) m.helper = null; }
+
   #up(e) {
     const f = this.#fingers.get(e.pointerId);
     this.#fingers.delete(e.pointerId);
+    this.#free(f);
     if (!f?.figure) return;
     const now = performance.now();
     if (f.held) return this.to.release(f.figure, true);
     if (f.moved) {
       const [x, y, t] = f.trail[0], dt = Math.max(now - t, 8), vx = (e.clientX - x) / dt, vy = (e.clientY - y) / dt;
-      if (Math.hypot(vx, vy) > FLING) this.to.fling(f.figure, vx * 1000, vy * 1000); else this.to.drop(f.figure);
+      if (Math.hypot(vx, vy) > FLING && !f.twisted) this.to.fling(f.figure, vx * 1000, vy * 1000); else this.to.drop(f.figure);
       this.#last = null;
       return;
     }
@@ -62,6 +85,7 @@ export class Touch {
   #cancel(id) {
     const f = this.#fingers.get(id);
     this.#fingers.delete(id);
+    this.#free(f);
     if (!f?.figure) return;
     if (f.held) this.to.release(f.figure, false); else this.to.cancel(f.figure);
   }

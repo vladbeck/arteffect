@@ -114,7 +114,11 @@ export class Sculpture {
         for (let j = 0; j < i; j++) if (P[j].layer >= layer && !apart(p.final, P[j].final, p.margin + P[j].margin + GAP)) layer = P[j].layer + 1;
         return layer;
       });
-      if (next.every((v, i) => v === P[i].layer)) return;
+      if (next.every((v, i) => v === P[i].layer)) {
+        // Кто под кем лежит. Остальные разделены в плоскости при любом нажатии.
+        P.forEach((p, i) => { p.under = P.filter((q, j) => j < i && q.layer < p.layer && !apart(p.final, q.final, p.margin + q.margin + GAP)); });
+        return;
+      }
       next.forEach((v, i) => { P[i].layer = v; });
       n = Math.max(...next) + 1;
     }
@@ -129,12 +133,12 @@ export class Sculpture {
     p.vtx += p.steep * 1.6 * vel * p.side; p.vty += p.steep * 1.1 * vel; p.vz += p.lift * 5 * vel;
   }
 
-  /** Нажатие в точке объекта: пластина уходит от пальца, к соседям идёт волна. */
+  /** Нажатие в точке объекта: пластина уходит от пальца. Волна идёт к соседям, но не к тем, кто под ней или над ней. */
   press(id, x, y) {
     const p = this.plates.find((q) => q.id === id);
     this.#kick(p, (x - p.c[0]) / p.r, (y - p.c[1]) / p.r, 1);
     for (const q of this.plates) {
-      if (q === p) continue;
+      if (q === p || p.under.includes(q) || q.under.includes(p)) continue;
       const dx = q.c[0] - p.c[0], dy = q.c[1] - p.c[1], d = Math.hypot(dx, dy) || 1;
       // Волна приходит с края, обращённого к соседу.
       this.#waves.push({ wait: d / SPEED, p: q, x: -dx / d, y: -dy / d });
@@ -195,35 +199,33 @@ export class Sculpture {
    * p.fly: 0 внутри квадрата, 1 на месте.
    */
   place(live = 1, settle = 1) {
-    const N = this.plates.length, own = DEPTH / N, half = mix(own, this.slot, settle) * 0.47, h = this.thick / 2;
-    // Сколько места по глубине занимает каждая пластина и куда ушёл её центр.
-    for (const p of this.plates) {
-      const wind = Math.hypot(p.tx, p.ty), a = wind > 1e-9 ? (soft(wind, p.steep) * live) / wind : 0, t = p.touch;
-      const push = Math.hypot(p.bend[1], p.bend[2]), b = push > 1e-9 ? soft(push, t.turn * OVER) / push : 0;
-      p.lean = [p.tx * a + p.bend[1] * b, p.ty * a + p.bend[2] * b + p.shake * Math.sin(this.time * 71)];
-      p.angle = Math.hypot(...p.lean);
+    const N = this.plates.length, own = DEPTH / N, half = mix(own, this.slot, settle) * 0.47, h = this.thick / 2, order = this.ranked;
+    // Снизу вверх: нижняя уже на месте, и верхняя знает, докуда ей можно.
+    order.forEach((p, i) => {
+      const zc = mix(DEPTH / 2 - own * (N - 1 - i + 0.5), p.depth, settle), t = p.touch, room = half - h, top = zc + half;
       p.grow = 1 + soft(p.puff + (p.breath ?? 0), PUFF);
-      p.shift = soft(p.z, p.lift) * live - soft(p.bend[0], t.push * 1.4);
-      p.extra = Math.max(0, p.r * p.grow * Math.sin(p.angle) + h + Math.abs(soft(p.z, p.lift) * live) - half);
-    }
-    // Слои расступаются: сверху вниз каждая отходит ровно настолько, чтобы не задеть тех, кто над ней.
-    const order = this.ranked;
-    for (let i = N - 1; i >= 0; i--) {
-      const p = order[i], press = p.shift - soft(p.z, p.lift) * live;
-      let top = Infinity;
-      for (let j = i + 1; j < N; j++) { const q = order[j]; if (q.layer > p.layer || settle < 1) top = Math.min(top, q.low); }
-      // Воздух между расступившимися. В покое его даёт сам слой.
-      const air = Math.min(AIR, p.extra + Math.abs(press));
-      p.yield = Math.min(0, top - press - p.extra - air);
-      p.low = p.yield + press - p.extra - air;
-    }
+      const reach = (p.r * p.grow * (1 - zc / this.far)) / (1 - p.depth / this.far), limit = (v) => Math.asin(Math.min(1, v / reach));
+      // Дно: верх пластины под ней. Пока не все сели, у каждой только свой слой.
+      let floor = zc - half;
+      if (settle > 0) floor = p.under.length ? Math.min(floor, Math.max(...p.under.map((q) => q.top)) + Math.min(AIR, this.slot * 0.06)) : -Infinity;
+      // Ветер и ноты остаются внутри слоя, нажатие берёт то, что осталось до дна.
+      const wind = Math.hypot(p.tx, p.ty), steep = Math.min(p.steep, limit((room * 0.7 * p.grow) / (1 + PUFF))), a = wind > 1e-9 ? (soft(wind, steep) * live) / wind : 0;
+      const px = p.bend[1], py = p.bend[2] + p.shake * Math.sin(this.time * 71), push = Math.hypot(px, py);
+      const most = Math.min(t.turn * OVER + t.shake, limit(Math.max(0.35 * (top - floor), room * 0.7 + h) - h) - wind * a), b = push > 1e-9 && most > 1e-6 ? soft(push, most) / push : 0;
+      p.lean = [p.tx * a + px * b, p.ty * a + py * b];
+      p.angle = Math.hypot(...p.lean);
+      const edge = reach * Math.sin(p.angle) + h, rest = clamp(zc + soft(p.z, Math.min(p.lift, room * 0.3)) * live, floor + edge, top - edge);
+      const way = p.bend[0] > 0 ? Math.min(t.push * 1.4, rest - edge - floor) : top - edge - rest;
+      p.at = rest - (way > 1e-6 ? soft(p.bend[0], way) : 0);
+      p.top = p.at + edge;
+    });
     order.forEach((p, i) => {
       const zc = mix(DEPTH / 2 - own * (N - 1 - i + 0.5), p.depth, settle), kc = 1 - zc / this.far, cx = p.c[0] * kc, cy = p.c[1] * kc;
       const a = p.angle, ux = a > 1e-9 ? p.lean[0] / a : 1, uy = a > 1e-9 ? p.lean[1] / a : 0, c = Math.cos(a), s = Math.sin(a);
       // Полёт из квадрата. Длинные не летят, а прочерчиваются от ближнего к центру конца.
       const e = back(p.fly), size = p.long ? 1 : 0.2 + 0.8 * e, len = p.long ? out(p.fly) : 1, turn = p.spin * live + (p.long ? 0 : (1 - e) * p.twirl);
       const cs = Math.cos(turn), sn = Math.sin(turn), slide = p.long ? -(1 - len) * p.long.reach * kc : 0, k0 = p.long ? 1 : e;
-      const X = cx * k0 + p.ox * live + (p.long ? p.long.x * slide : 0), Y = cy * k0 + p.oy * live + (p.long ? p.long.y * slide : 0), Z = zc + p.shift + p.yield;
+      const X = cx * k0 + p.ox * live + (p.long ? p.long.x * slide : 0), Y = cy * k0 + p.oy * live + (p.long ? p.long.y * slide : 0), Z = p.at;
       // Поворот вокруг оси (ux, uy, 0), лежащей в пластине.
       const rot = (x, y, z) => { const d = (ux * x + uy * y) * (1 - c); return [x * c + uy * z * s + ux * d + X, y * c - ux * z * s + uy * d + Y, z * c + (ux * y - uy * x) * s + Z]; };
       p.normal = [uy * s, -ux * s, c];

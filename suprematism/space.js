@@ -2,7 +2,7 @@
 // Единица: ширина картины. x вправо, y вверх, z к зрителю.
 
 export const DEPTH = 0.45;
-const GAP = 0.006, PUFF = 0.06, SPIN = 0.015, DRIFT = 0.006, STEEP = (14 * Math.PI) / 180, SPEED = 1.6, STEP = 1 / 120, LEAN = 0.5, AIR = 0.004, OVER = 1.25;
+const GAP = 0.006, PUFF = 0.06, SPIN = 0.015, DRIFT = 0.006, STEEP = (14 * Math.PI) / 180, SPEED = 1.6, STEP = 1 / 120, LEAN = 0.5, AIR = 0.004, TOOTH = 22, OVER = 1.25;
 export const INK = [18, 17, 16];
 /** Нажатие, характеры из игры. push: как далеко уходит, turn: поворот, rate: быстрота, damp: вязкость (меньше 1 качается), shake: дрожь, dim: темнеет. */
 const TOUCH = {
@@ -55,7 +55,7 @@ export class Sculpture {
   #waves = [];
 
   /**
-   * plates: [{ id, form, poly, rgb }] снизу вверх, в единицах картины, y вниз.
+   * plates: [{ id, form, poly, rgb, a }] снизу вверх, в единицах картины, y вниз.
    * reach(width, high): расстояние до зрителя в ширинах картины.
    */
   constructor(plates, reach) {
@@ -64,7 +64,7 @@ export class Sculpture {
     /** Ширина в единицах картины, её середина и высота в ширинах. */
     this.width = w; this.center = [(x0 + x1) / 2, (y0 + y1) / 2]; this.high = (y1 - y0) / w;
     this.far = reach(w, this.high);
-    this.plates = plates.map(({ id, form, poly, rgb }) => {
+    this.plates = plates.map(({ id, form, poly, rgb, a: slope = 0 }) => {
       let q = poly.map(([x, y]) => [(x - this.center[0]) / w, (this.center[1] - y) / w]);
       const [a, b] = [q[0], q.at(-1)];
       if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) q.pop(); // круг замкнут повтором первой точки
@@ -77,7 +77,10 @@ export class Sculpture {
         const e = q.map((v, n) => [q[(n + 1) % q.length][0] - v[0], q[(n + 1) % q.length][1] - v[1]]).sort((u, v) => Math.hypot(...v) - Math.hypot(...u))[0], l = Math.hypot(...e), s = e[0] * c[0] + e[1] * c[1] < 0 ? -1 : 1;
         long = { x: (e[0] / l) * s, y: (e[1] / l) * s, reach: l / 2 };
       }
-      return { id, form, long, touch: TOUCH[form], color: rgb, rgb, fly: 1, twirl: c[0] < 0 ? 1.2 : -1.2, bend: [0, 0, 0], speed: [0, 0, 0], rest: [0, 0, 0], shake: 0, dark: 0, poly: q, c, size: Math.abs(area), layer: 0, tx: 0, ty: 0, vtx: 0, vty: 0, z: 0, vz: 0, ox: 0, oy: 0, spin: 0, puff: 0, vpuff: 0, side: 1, front: [], back: [] };
+      // Рисунок краски лежит на пластине и движется вместе с ней. Ось y здесь вверх, поэтому угол обратный.
+      const cs = Math.cos((slope * Math.PI) / 180), sn = -Math.sin((slope * Math.PI) / 180);
+      const mark = q.map(([x, y]) => [((x - c[0]) * cs + (y - c[1]) * sn) * TOOTH, ((y - c[1]) * cs - (x - c[0]) * sn) * TOOTH, id + 1]);
+      return { id, form, long, mark, touch: TOUCH[form], color: rgb, rgb, fly: 1, twirl: c[0] < 0 ? 1.2 : -1.2, bend: [0, 0, 0], speed: [0, 0, 0], rest: [0, 0, 0], shake: 0, dark: 0, poly: q, c, size: Math.abs(area), layer: 0, tx: 0, ty: 0, vtx: 0, vty: 0, z: 0, vz: 0, ox: 0, oy: 0, spin: 0, puff: 0, vpuff: 0, side: 1, front: [], back: [] };
     });
     this.big = this.plates.reduce((b, p) => (p.size > b.size ? p : b));
     this.#stack();

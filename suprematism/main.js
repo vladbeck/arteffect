@@ -2,6 +2,7 @@
 import { PAPER, nearestPigment } from './compose.js';
 import { Motion, Watch, openCamera, photoEye, sheet, visible } from './eye.js';
 import { Hang, lookAt } from './hang.js';
+import { Paint } from './paint.js';
 import { MAX, Picture } from './picture.js';
 import { INK } from './space.js';
 import { Sound } from './sound.js';
@@ -21,7 +22,7 @@ let state = 'start'; // start, look, measure, picture, done, space
 let eye = null, picture = null, frozen = null, hang = null, view3d = null, rest = 0, pulse = 0;
 const gaze = { yaw: 0, pitch: 0 }; // куда смотрит мышь на Mac
 let since = 0, still = 0, palm = 0, beat = 0, tilting = 0, level = 0, keyLean = 0, keyPalm = false, spent = 0;
-const motion = new Motion(), watch = new Watch(), haptics = new Haptics($('pads'), MAX), probe = sheet(48, 48, true);
+const paint2d = new Paint(ctx), motion = new Motion(), watch = new Watch(), haptics = new Haptics($('pads'), MAX), probe = sheet(48, 48, true);
 
 // ---------- Подсказки: каждая живёт, пока жест не сделан ----------
 
@@ -231,6 +232,7 @@ function think(dt) {
   } else if (state === 'space') {
     for (const { id, vel } of sound.heard()) hang.sing(id, vel);
     hang.step(dt, beatNow(), facing());
+    pace(dt);
     if (finger?.id != null && hang.stage === 'hang') { const l = lens(), at = hang.find(finger.x, finger.y, l, finger.id); if (at) hang.body.hold(at.id, at.x, at.y); }
   }
 }
@@ -271,6 +273,7 @@ stage.addEventListener('pointerdown', (e) => {
   finger = { pointer: e.pointerId, x, y, x0: x, y0: y, id: hit?.id ?? null, plate: !!hit, moved: false };
   if (!hit) return;
   hang.body.press(hit.id, hit.x, hit.y);
+  hang.ring(hit.x, hit.y, 0.007);
   haptics.buzz(12);
   sound.metal.strike(picture.voice(picture.figures[hit.id]), 0.8);
 });
@@ -298,23 +301,25 @@ addEventListener('pointermove', (e) => {
   finger.x = x; finger.y = y;
 });
 
+/** Плотность в пространстве. Телефон не успевает: снижаем ступенями, как в игре. */
+let quality = 1, slow = 0;
+function pace(dt) {
+  slow = fps < 34 && hang.time > 2 ? slow + dt : 0;
+  if (slow > 3 && quality > 0.5) { quality *= 0.8; slow = 0; }
+}
+
 function paintSpace() {
-  const l = lens(), white = hang.white;
-  // На телефоне мир показывает само видео: плоский холст больше не нужен.
-  view.hidden = !mac && white <= 0;
-  if (mac) {
-    // Фото вместо мира. За краем оно продолжается отражением.
-    const x = -Math.tan(gaze.yaw) * l.f, y = Math.tan(gaze.pitch) * l.f;
-    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) {
-      if (Math.abs(x + i * W) >= W || Math.abs(y + j * H) >= H) continue;
-      ctx.save(); ctx.translate(x + i * W + W / 2, y + j * H + H / 2); ctx.scale(i ? -1.004 : 1.004, j ? -1.004 : 1.004); /* внахлёст, без шва */ ctx.translate(-W / 2, -H / 2); live(); ctx.restore();
-    }
-  }
-  if (white > 0) { ctx.globalAlpha = white; ctx.fillStyle = `rgb(${PAPER.join()})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  const l = lens(), v = visible(eye, W / H), sharp = Math.min(dpr, 2) * quality;
   haptics.place([]);
-  view3d.size(view.width, view.height);
+  view3d.size(Math.round(W * sharp), Math.round(H * sharp));
   hang.pose(facing(), l);
-  view3d.draw(hang.plates, hang.view);
+  view3d.look(eye);
+  view3d.draw(hang.plates, hang.view, {
+    crop: [v.x / eye.w, v.y / eye.h, v.w / eye.w, v.h / eye.h],
+    // На Mac фото вместо мира едет за взглядом.
+    shift: mac ? [(Math.tan(gaze.yaw) * l.f) / W, (Math.tan(gaze.pitch) * l.f) / H] : [0, 0],
+    paper: PAPER.map((c) => c / 255), white: hang.white, time: hang.time, px: Math.max(1, sharp), air: hang.air(l),
+  });
 }
 function sing() { picture.breathe(sound.breath?.() ?? 0); for (const { id, vel } of sound.heard()) picture.figures[id].sing(vel); }
 
@@ -322,7 +327,7 @@ function paint() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, view.width, view.height);
   $('space').hidden = state !== 'space';
-  if (state !== 'space') view.hidden = false;
+  view.hidden = state === 'space';
   if (state === 'start') return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (state === 'space') return paintSpace();
@@ -332,7 +337,7 @@ function paint() {
   if (white > 0) { ctx.globalAlpha = white; ctx.fillStyle = `rgb(${PAPER.join()})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   if (!picture) return;
   const u = unit(), pads = [];
-  for (const { figure, poly, rgb } of picture.scene()) {
+  for (const { figure, poly, rgb, at } of picture.scene()) {
     const px = poly.map(([x, y]) => [x * u + W / 2, y * u + H / 2]);
     ctx.beginPath();
     for (const [x, y] of px) ctx.lineTo(x, y);
@@ -340,13 +345,14 @@ function paint() {
     if (figure.window) {
       ctx.save(); ctx.clip(); live(); ctx.restore();
       ctx.lineWidth = 1.5; ctx.strokeStyle = '#121110'; ctx.stroke();
-    } else { ctx.fillStyle = `rgb(${rgb.join()})`; ctx.fill(); }
+    } else paint2d.fill(rgb, { ...at, x: at.x * u + W / 2, y: at.y * u + H / 2 }, u);
     if (figure.visible) pads.push(px);
   }
   if (picture.gather > 0) {
     const s = picture.square * u * (state === 'done' ? 1 + 0.05 * pulse : 1);
     ctx.fillStyle = `rgb(${INK.join()})`; ctx.fillRect((W - s) / 2, (H - s) / 2, s, s);
   }
+  if (white > 0) paint2d.dust(W, H, 1, white);
   // Пока палец на экране, переключатели стоят: иначе iPhone теряет касание.
   if (!touch.active) haptics.place(state === 'picture' && picture.settled && !picture.gather ? pads : []);
 }

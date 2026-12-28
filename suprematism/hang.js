@@ -25,6 +25,10 @@ export class Hang {
   time = 0; stage = 'aim'; #slow = 0; #tap = 0; #done = 0; #sent = new Set();
   /** Для снимков: остановить поворот объекта на этом угле. */
   hold = null;
+  /** Марево вокруг объекта: сила и размах в долях высоты экрана. */
+  haze = 0; reach = 0.2;
+  /** Кольца ряби: { x, y: место на объекте, age, life, far, force, wide }. */
+  rings = [];
   /** Пластина села на место. */
   onLand = null;
 
@@ -40,6 +44,8 @@ export class Hang {
     });
     for (const p of this.body.plates) p.fly = 0;
     this.side = ((side / lens.f) * AWAY) / this.wide;
+    this.close = (side / lens.H) * 1.1;
+    this.full = Math.min(0.62, ((this.wide * Math.max(1, this.body.high) * lens.f) / AWAY / lens.H) * 0.62);
     // Сначала массы, линии последними.
     const thin = (p) => (p.form === 'line' ? 1 : 0);
     this.order = [...this.body.plates].sort((a, b) => thin(a) - thin(b) || b.size - a.size);
@@ -75,11 +81,32 @@ export class Hang {
     if (this.stage === 'bloom') {
       this.order.forEach((p, i) => {
         p.fly = clamp((this.time - this.#tap - i * this.gap) / FLY, 0, 1);
-        if (p.fly >= 1 && !this.#sent.has(p)) { this.#sent.add(p); p.vpuff += 0.9; this.onLand?.(p, i === this.order.length - 1); }
+        if (p.fly >= 1 && !this.#sent.has(p)) { this.#sent.add(p); p.vpuff += 0.9;
+          const last = i === this.order.length - 1;
+          this.ring(p.c[0], p.c[1], 0.012);
+          if (last) this.rings.push({ x: 0, y: 0, age: 0, life: 2, far: 1.1, force: 0.022, wide: 0.1 });
+          this.onLand?.(p, last);
+        }
       });
       if (this.order.every((p) => p.fly >= 1)) { this.stage = 'hang'; this.#done = this.time; }
     }
+    this.#air(dt);
     this.body.step(dt, breath);
+  }
+
+  /** Кольцо ряби от точки объекта. */
+  ring(x, y, force) { this.rings.push({ x, y, age: 0, life: 1.1, far: 0.3, force, wide: 0.045 }); if (this.rings.length > 8) this.rings.shift(); }
+
+  /** Воздух: едва дрожит у квадрата, густеет перед раскрытием, расходится вместе с фигурами, успокаивается. */
+  #air(dt) {
+    const out = this.order.reduce((s, p) => s + p.fly, 0) / this.order.length, wait = this.stage === 'bloom' && this.time < this.#tap;
+    const [haze, reach, tau] = this.stage === 'aim' ? [0.9 * smooth((this.time - 0.6) / 1.5), this.close * 1.5, 0.5]
+      : wait ? [3, this.close, 0.14]
+        : this.stage === 'bloom' ? [1.5, mix(this.close, this.full, smooth(out * 1.3)), 0.25] : [0.2 + 0.14 * this.#slow, this.full, 0.9];
+    const k = 1 - Math.exp(-dt / tau);
+    this.haze += (haze - this.haze) * k; this.reach += (reach - this.reach) * k;
+    for (const r of this.rings) r.age += dt / r.life;
+    this.rings = this.rings.filter((r) => r.age < 1);
   }
   sing(id, vel) { this.body.sing(id, vel); }
 
@@ -107,7 +134,13 @@ export class Hang {
   #square(side) {
     const z = DEPTH / 2 + 0.03, h = 0.006, ring = (d) => { const s = (side / 2) * (1 - d / this.body.far); return [[-s, -s, d], [s, -s, d], [s, s, d], [-s, s, d]]; };
     const front = ring(z + h);
-    return { id: -1, layer: 99, rgb: INK, size: side * side, normal: [0, 0, 1], poly: front, front, back: ring(z - h) };
+    return { id: -1, layer: 99, rgb: INK, size: side * side, normal: [0, 0, 1], poly: front, mark: front.map(() => [0, 0, 0]), front, back: ring(z - h) };
+  }
+
+  /** Что происходит с воздухом сейчас, в высотах экрана от его середины. */
+  air(lens) {
+    const at = (x, y) => { const [X, Y] = this.screen([x, y, 0], lens); return [(X - lens.W / 2) / lens.H, (lens.H / 2 - Y) / lens.H]; };
+    return { spot: at(0, 0), haze: this.haze, reach: this.reach, rings: this.rings.map((r) => ({ at: at(r.x, r.y), radius: r.age * r.far, force: r.force * (1 - r.age) ** 2, wide: r.wide })) };
   }
 
   /** Точка пластины на экране. */

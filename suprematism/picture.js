@@ -53,6 +53,8 @@ class Figure {
     this.morph = null;
   }
 
+  /** Штрих идёт вдоль длинной стороны. */
+  get grainwise() { return this.h > this.w ? 90 : 0; }
   get kind() { return this.form === 'strip' || this.form === 'line' ? 'rect' : this.form; }
 
   /** Отклик на касание: виден в том же кадре, дальше затухает. */
@@ -144,14 +146,16 @@ export class Picture {
 
   /** Сейчас видимые фигуры снизу вверх: { figure, poly, rgb }. */
   scene() {
-    if (this.settled) return this.stack.filter((f) => f.show > 0.01).map((f) => (this.gather > 0 ? this.#gathered(f) : { figure: f, poly: f.outline(), rgb: f.rgb }));
+    if (this.settled) return this.stack.filter((f) => f.show > 0.01).map((f) => (this.gather > 0 ? this.#gathered(f) : { figure: f, poly: f.outline(), rgb: f.rgb, at: { x: f.x, y: f.y, a: f.a + f.turn + f.grainwise, seed: f.index } }));
     return this.stack.filter((f) => f.visible).flatMap((f) => {
       const g = out((this.age - f.index * 0.04) / GROW), t = inOut((this.age - HOLD - f.index * 0.05) / FLY), o = f.from;
       f.show = 1;
       if (g <= 0) return [];
       // Растёт из середины предмета, потом перелетает на своё место в картине.
-      const poly = outline({ k: f.kind, flip: f.flip, x: mix(o.x, f.x, t), y: mix(o.y, f.y, t), w: mix(o.w, f.w, t) * g, h: mix(o.h, f.h, t) * g, a: mix(o.a, f.a, t) });
-      return [{ figure: f, poly, rgb: o.rgb.map((v, i) => Math.round(mix(v, f.color[i], t))) }];
+      const at = { x: mix(o.x, f.x, t), y: mix(o.y, f.y, t), a: mix(o.a, f.a, t) };
+      const poly = outline({ k: f.kind, flip: f.flip, ...at, w: mix(o.w, f.w, t) * g, h: mix(o.h, f.h, t) * g });
+      at.a += f.grainwise; at.seed = f.index;
+      return [{ figure: f, poly, rgb: o.rgb.map((v, i) => Math.round(mix(v, f.color[i], t))), at }];
     });
   }
 
@@ -164,7 +168,7 @@ export class Picture {
 
   /** Готовая картина для пространства: видимые фигуры снизу вверх, без вздохов и поворотов на лету. */
   plates() {
-    return this.stack.filter((f) => f.visible).map((f) => ({ id: f.index, form: f.form, rgb: f.color, poly: outline({ k: f.kind, w: f.w, h: f.h, a: f.ta, flip: f.flip, x: f.tx, y: f.ty }) }));
+    return this.stack.filter((f) => f.visible).map((f) => ({ id: f.index, form: f.form, rgb: f.color, a: f.ta + f.grainwise, poly: outline({ k: f.kind, w: f.w, h: f.h, a: f.ta, flip: f.flip, x: f.tx, y: f.ty }) }));
   }
 
   /** Сторона чёрного квадрата и насколько он уже вырос. */
@@ -174,8 +178,10 @@ export class Picture {
   /** Фигура на пути в квадрат: стягивается, выпрямляется, чернеет. В конце лежит внутри целиком. */
   #gathered(f) {
     const g = this.gather, small = Math.min(1, (this.side * 0.42) / Math.max(f.w, f.h)), s = mix(1, small, g) * f.show * (1 + f.bump);
-    const poly = outline({ k: f.kind, flip: f.flip, w: f.w * s, h: f.h * s, a: mix(f.a, 90 * Math.round(f.a / 90), g), x: mix(f.x, (f.x / this.half[0]) * this.side * 0.22, g), y: mix(f.y, (f.y / this.half[1]) * this.side * 0.22, g) });
-    return { figure: f, poly, rgb: f.rgb.map((v, i) => Math.round(mix(v, PIGMENTS.black[i], g))) };
+    const at = { a: mix(f.a, 90 * Math.round(f.a / 90), g), x: mix(f.x, (f.x / this.half[0]) * this.side * 0.22, g), y: mix(f.y, (f.y / this.half[1]) * this.side * 0.22, g) };
+    const poly = outline({ k: f.kind, flip: f.flip, w: f.w * s, h: f.h * s, ...at });
+    at.a += f.grainwise; at.seed = f.index;
+    return { figure: f, poly, rgb: f.rgb.map((v, i) => Math.round(mix(v, PIGMENTS.black[i], g))), at };
   }
 
   /** Самая большая фигура едва заметно дышит вместе с пульсом. */

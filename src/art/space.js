@@ -15,10 +15,10 @@ const TOUCH = {
 TOUCH.line = TOUCH.strip; TOUCH.half = TOUCH.circle;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
-const out = (t) => 1 - (1 - t) ** 3;
+export const out = (t) => 1 - (1 - t) ** 3;
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 /** Прилетает с лёгким перелётом. */
-const back = (t) => 1 + 2.1 * (t - 1) ** 3 + 1.1 * (t - 1) ** 2;
+export const back = (t) => 1 + 2.1 * (t - 1) ** 3 + 1.1 * (t - 1) ** 2;
 /** Во сколько раз начальная скорость пружины больше её размаха. */
 const kickOf = (rate, damp) => { const r = Math.sqrt(Math.abs(damp * damp - 1)); return rate * Math.exp((damp / r) * (damp < 1 ? Math.acos(damp) : Math.acosh(damp))); };
 /** Плавный предел: какой бы ни была сумма толчков, за L значение не выйдет. */

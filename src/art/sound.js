@@ -16,6 +16,8 @@ const mix = (a, b, t) => a + (b - a) * t;
 export class Sound {
   /** Откуда брать фигуры. Спрашивается в начале каждого такта, поэтому правка слышна со следующего. */
   figures = () => [];
+  /** Время для ролика, секунды. null: часы звуковой карты. */
+  clock = null;
   onPlay = null; onBar = null;
   form = null; now = null;
   #cues = []; #beats = []; #live = []; #next = 0; #anchor = 0; #on = false; #seed = 7; #hot = new Map(); #drone = [];
@@ -25,9 +27,11 @@ export class Sound {
     this.ctx = ctx;
     this.#build();
     this.metal = new Metal(this.ctx, this.touch, this.white);
+    this.metal.time = () => this.#time;
     if (live) setInterval(() => this.tick(), 25);
   }
 
+  get #time() { return this.clock ?? this.ctx.currentTime; }
   #gain(v, ...to) { const g = this.ctx.createGain(); g.gain.value = v; to.forEach((n) => g.connect(n)); return g; }
   #low(f, q, to) { const b = this.ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }
 
@@ -99,15 +103,16 @@ export class Sound {
   get playing() { return this.#on; }
   timeOf(step) { return this.#anchor + step * SIX; }
 
-  start() {
-    const now = this.ctx.currentTime;
-    this.form = makeForm(this.figures());
-    this.#anchor = now + 0.12;
-    this.#next = 0; this.#cues = []; this.#beats = []; this.#hot.clear(); this.now = null; this.#on = true;
+  /** bar и form: для ролика, с середины пути того же арта. */
+  start(bar = 0, form = makeForm(this.figures()), lead = 0.12) {
+    const now = this.#time;
+    this.form = form;
+    this.#anchor = now + lead - bar * BAR * SIX;
+    this.#next = bar * BAR; this.#cues = []; this.#beats = []; this.#hot.clear(); this.now = null; this.#on = true;
     for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(LEVEL, now, 0.4);
   }
   stop() {
-    const now = this.ctx.currentTime;
+    const now = this.#time;
     this.#on = false; this.#cues = []; this.#beats = [];
     for (const l of this.#live) if (l.from > now) l.src.forEach((s) => { try { s.stop(now); } catch { /* уже */ } });
     for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(0, now, 0.25);
@@ -115,14 +120,14 @@ export class Sound {
     this.#drone = [];
   }
   /** Музыка уходит вместе с квадратом. Ноты ещё идут, остановит её stop. */
-  leave() { for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.6); }
+  leave() { for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(0, this.#time, 0.6); }
   /** После ладони музыка идёт дальше полным кругом: теперь картину разглядывают. */
   calm() {}
 
   /** Вызывать часто. Время нот от точности вызова не зависит. */
   tick() {
     if (!this.#on) return;
-    const now = this.ctx.currentTime;
+    const now = this.#time;
     // Вернулись после паузы: продолжаем с начала такта, пропущенное не догоняем.
     if (this.timeOf(this.#next) < now - 0.3) {
       const bar = Math.ceil(this.#next / BAR) * BAR;
@@ -163,7 +168,7 @@ export class Sound {
   enter(id) {
     if (!this.#on || !this.now) return;
     this.spot(id);
-    const h = ownNote(this.form, this.figures(), id), now = this.ctx.currentTime;
+    const h = ownNote(this.form, this.figures(), id), now = this.#time;
     if (!h) return;
     const n = Math.ceil((now + 0.01 - this.#anchor) / SIX);
     this.#play(h, this.timeOf(n), n, 1);
@@ -171,13 +176,13 @@ export class Sound {
 
   /** Чьи ноты прозвучали к этому мигу: [{ id, vel }]. */
   heard() {
-    const now = this.ctx.currentTime - (this.ctx.outputLatency || 0), out = this.#cues.filter((c) => c.t <= now);
+    const now = this.#time - (this.ctx.outputLatency || 0), out = this.#cues.filter((c) => c.t <= now);
     if (out.length) this.#cues = this.#cues.filter((c) => c.t > now);
     return out.filter((c) => now - c.t < 0.2);
   }
   /** Дыхание пульса от 0 до 1, для самой большой фигуры. */
   breath() {
-    const now = this.ctx.currentTime - (this.ctx.outputLatency || 0);
+    const now = this.#time - (this.ctx.outputLatency || 0);
     while (this.#beats.length > 1 && this.#beats[1].t <= now) this.#beats.shift();
     const b = this.#beats[0], d = b ? now - b.t : -1;
     return d < 0 ? 0 : b.vel * Math.min(1, d / 0.05) * Math.exp(-d / 0.3);

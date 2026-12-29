@@ -22,6 +22,8 @@ export class Metal {
   /** Своя настройка вместо пентатоники: (нижняя ступень, номер 0–4) -> герцы. */
   tune = null;
   onStrike = null;
+  /** Часы: у ролика свои. */
+  time = () => this.ctx.currentTime;
   #ringing = new Map(); #bowed = new Map();
 
   constructor(ctx, to, white) {
@@ -32,7 +34,7 @@ export class Metal {
 
   /** f: { id, form, x, y }. Удар сразу, вместе с движением. */
   strike(f, force = 1) {
-    const a = ALLOYS[f.form], t = this.ctx.currentTime, f0 = this.#pitch(a, f.y);
+    const a = ALLOYS[f.form], t = this.time(), f0 = this.#pitch(a, f.y);
     this.#stop(this.#ringing.get(f.id), 0.012);
     const { ring, sum } = this.#make(a, f, t, false, force);
     a.modes.forEach(([ratio, level, decay], i) => {
@@ -58,7 +60,7 @@ export class Metal {
   /** Фигуру тянут или держат: металл тихо поёт, будто по нему ведут смычком. */
   bow(f) {
     if (this.#bowed.has(f.id)) return;
-    const a = ALLOYS[f.form], t = this.ctx.currentTime, { ring, sum } = this.#make(a, f, t, true, 1), f0 = this.#pitch(a, f.y);
+    const a = ALLOYS[f.form], t = this.time(), { ring, sum } = this.#make(a, f, t, true, 1), f0 = this.#pitch(a, f.y);
     for (const [ratio, level] of a.modes.slice(0, 4)) for (const k of [1, 1.003]) {
       const g = this.#gain(0, sum);
       g.gain.setTargetAtTime(level * 0.2, t, 0.25);
@@ -72,7 +74,7 @@ export class Metal {
   fling(f, side) {
     this.release(f.id);
     this.strike(f, 0.8);
-    const t = this.ctx.currentTime, n = this.ctx.createBufferSource(), g = this.#gain(0, this.out), pan = this.ctx.createStereoPanner();
+    const t = this.time(), n = this.ctx.createBufferSource(), g = this.#gain(0, this.out), pan = this.ctx.createStereoPanner();
     g.disconnect(); g.connect(pan).connect(this.out);
     pan.pan.setValueAtTime(0, t); pan.pan.linearRampToValueAtTime(side * 0.9, t + 0.35);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
@@ -110,7 +112,7 @@ export class Metal {
 
   #stop(r, fade) {
     if (!r) return;
-    const now = this.ctx.currentTime;
+    const now = this.time();
     r.out.gain.setTargetAtTime(0, now, fade);
     for (const s of r.src) s.stop(now + fade * 8);
   }

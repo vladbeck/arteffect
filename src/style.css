@@ -72,6 +72,18 @@ circle { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; }
 #journal p.old { color: var(--dim); font-size: 13px; }
 .rest { opacity: 0; }
 
+/* Сохранение: проступает, когда артом полюбовались. Подсказка тогда печатается выше. */
+#save { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 20px); display: grid; justify-items: center; animation: dawn 0.35s ease-out; }
+#save .line { min-width: 168px; min-height: 52px; padding: 12px 24px; font-size: 18px; text-align: center; }
+#hud.paper #save .line { color: inherit; }
+#save:not([hidden]) ~ #journal { bottom: calc(env(safe-area-inset-bottom) + 132px); }
+/* Та же угломерная шкала: засечки темнее, пройденное ярче. */
+#save .scale { --ticks: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 8px); position: relative; width: 201px; height: 10px; margin: 21px 0; pointer-events: auto; }
+#save .scale::before, #save .scale::after { content: ''; position: absolute; inset: 0; background: var(--ticks); }
+#save .scale::before { opacity: 0.35; }
+#save .scale::after { border-bottom: 1px solid; clip-path: inset(0 calc(100% - 100% * var(--k, 0)) 0 0); }
+@keyframes dawn { from { opacity: 0; } }
+
 /* Создание артов: шкалы нет, на белом листе текст чёрный. */
 #hud.art #ruler { display: none; }
 #hud.paper { color: #141312; text-shadow: 0 0 5px #efece4, 0 0 5px #efece4; }

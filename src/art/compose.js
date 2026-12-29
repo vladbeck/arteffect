@@ -497,6 +497,7 @@ export function outline(o) {
   if (o.k === 'circle') p = arc(90, 2 * Math.PI, (t) => [r * Math.cos(t), r * Math.sin(t)]);
   else if (o.k === 'half') p = arc(60, Math.PI, (t) => [r * 1.41 * Math.cos(t), -r * 1.41 * Math.sin(t) + r * 0.55]);
   else if (o.k === 'tri') p = [[-w * 0.6, h * 0.5], [w * 0.6, h * 0.42], [w * 0.08, -h * 0.8]];
+  else if (o.k === 'right') p = [[-w / 3, h / 3], [(w * 2) / 3, h / 3], [-w / 3, (-h * 2) / 3]]; // прямой угол, середина в центре тяжести
   else p = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
   const a = (o.a + (o.flip && (o.k === 'half' || o.k === 'tri') ? 180 : 0)) * RAD, c = Math.cos(a), s = Math.sin(a);
   return p.map(([x, y]) => [x * c - y * s + o.x, x * s + y * c + o.y]);

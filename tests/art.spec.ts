@@ -186,7 +186,7 @@ test('создание: фигура берёт главный цвет окна
 });
 
 test('создание: просили подержать, а коснулись коротко', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('arteffect-hints', JSON.stringify(['look', 'more', 'less', 'tap', 'move', 'double', 'turn', 'fling'])));
+  await page.addInitScript(() => localStorage.setItem('arteffect-hints', JSON.stringify(['look', 'more', 'less', 'tap', 'move', 'double', 'turn', 'size', 'pull', 'fling'])));
   await begin(page);
   await until(page, "a.state === 'picture' && a.picture.settled");
   const last = page.locator('#journal p:not(.bye)').last();
@@ -204,6 +204,143 @@ test('создание: просили подержать, а коснулись
   await expect(last).toHaveText('Отпустите. Она возьмёт цвет.');
   await page.mouse.up();
   await expect(last).toHaveText('Готово? Держите клавишу C.', { timeout: 5000 });
+});
+
+test('создание: второй палец меняет размер и пропорции, и они переходят в мир', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('arteffect-hints', JSON.stringify(['look', 'more', 'less', 'tap', 'move', 'double', 'turn', 'fling', 'hold'])));
+  const errors = await begin(page);
+  await until(page, "a.state === 'picture' && a.picture.settled");
+  const last = page.locator('#journal p:not(.bye)').last();
+  await expect(last).toHaveText('Shift и колесо: другой размер.');
+  /**
+   * Два пальца на самой большой подходящей фигуре. Места пальцев в точках экрана от её середины, x вдоль неё, y поперёк.
+   * half: первые места в долях половины фигуры, а не в точках.
+   */
+  const fingers = (forms: string[], a0: number[], b0: number[], a1: number[], b1: number[], half = false) => page.evaluate(({ forms, a0, b0, a1, b1, half }) => {
+    interface F { index: number; form: string; visible: boolean; w: number; h: number; x: number; y: number; tx: number; ty: number; ta: number }
+    interface Plate { id: number; form: string; poly: number[][] }
+    const { picture } = (window as unknown as { sup: { picture: { stack: F[]; aspect: number; hit: (x: number, y: number, m: number) => F; plates: () => Plate[] } } }).sup;
+    const stage = document.getElementById('art')!, r = stage.getBoundingClientRect(), u = Math.min(r.width / Math.sqrt(picture.aspect), r.height * Math.sqrt(picture.aspect));
+    const place = (f: F, [x, y]: number[]) => { const q = (f.ta * Math.PI) / 180, c = Math.cos(q), s = Math.sin(q); return [f.x * u + x * c - y * s, f.y * u + x * s + y * c]; };
+    const start = (f: F, p: number[]) => place(f, half ? [(p[0] * f.w * u) / 2, (p[1] * f.h * u) / 2] : p);
+    const f = picture.stack.filter((s) => { const p = start(s, a0); return s.visible && forms.includes(s.form) && picture.hit(p[0] / u, p[1] / u, 0) === s; }).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const was = { w: f.w, h: f.h, ta: f.ta }, sizes = [f.w * f.h];
+    const send = (type: string, id: number, [x, y]: number[]) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x + r.left + r.width / 2, clientY: y + r.top + r.height / 2, button: 0, bubbles: true }));
+    const from = [start(f, a0), start(f, b0)], to = half ? [a1, b1].map((d, i) => { const o = place(f, [0, 0]), p = place(f, d); return [from[i][0] + p[0] - o[0], from[i][1] + p[1] - o[1]]; }) : [place(f, a1), place(f, b1)];
+    send('pointerdown', 1, from[0]); send('pointerdown', 2, from[1]);
+    for (let i = 1; i <= 40; i++) { for (const n of [0, 1]) send('pointermove', n + 1, [0, 1].map((k) => from[n][k] + ((to[n][k] - from[n][k]) * i) / 40)); sizes.push(f.w * f.h); }
+    // Фигура осталась под первым пальцем и после того, как второй ушёл.
+    const left = [f.tx, f.ty];
+    send('pointerup', 2, to[1]); send('pointermove', 1, to[0]);
+    const slip = Math.hypot(f.tx - left[0], f.ty - left[1]) * u;
+    send('pointerup', 1, to[0]);
+    const plate = picture.plates().find((p) => p.id === f.index)!, edges = plate.poly.map((p, i) => { const n = plate.poly[(i + 1) % plate.poly.length]; return Math.hypot(p[0] - n[0], p[1] - n[1]); });
+    return { form: f.form, w: f.w / was.w, h: f.h / was.h, dw: (f.w - was.w) * u, dh: (f.h - was.h) * u, turned: f.ta - was.ta, slip, long: Math.max(f.w, f.h), short: Math.min(f.w, f.h), area: f.w * f.h, points: Math.max(f.w, f.h) * u, plate: Math.max(...edges), jump: Math.max(...sizes.slice(1).map((s, i) => Math.abs(s / sizes[i] - 1))) };
+  }, { forms, a0, b0, a1, b1, half });
+  const flat = ['rect', 'strip'], O = [0, 0];
+
+  // Второй палец в стороне, пусть даже ровно вдоль фигуры: поворот без размера.
+  const turn = await fingers(flat, O, [300, 0], O, [230, 193]);
+  expect([turn.w, turn.h]).toEqual([1, 1]);
+  expect(turn.turned).toBeCloseTo(40, 0);
+  // Свели на 30%, из них 12% ушло на порог: меняется целиком.
+  const small = await fingers(flat, O, [300, 0], O, [210, 0]);
+  expect(small.w).toBeGreaterThan(0.72);
+  expect(small.w).toBeLessThan(0.86);
+  expect(small.h).toBeCloseTo(small.w, 6);
+  expect(small.jump).toBeLessThan(0.03);
+
+  // Размер освоен: следом просят вытянуть.
+  await expect(last).toHaveText('Alt и колесо: длиннее или короче.', { timeout: 5000 });
+  // Оба пальца на фигуре: каждая сторона идёт за своим движением, минус 8 точек порога, угол стоит.
+  const wide = await fingers(flat, [-0.5, -0.5], [0.5, 0.5], [-14, 0], [14, 0], true);
+  expect(wide.dw).toBeCloseTo(20, 0);
+  expect(wide.h).toBe(1);
+  expect(wide.turned).toBe(0);
+  expect(wide.slip).toBeLessThan(0.01);
+  const both = await fingers(flat, [-0.5, -0.5], [0.5, 0.5], [6, -10], [-10, 14], true);
+  expect(both.dw).toBeCloseTo(-8, 0);
+  expect(both.dh).toBeCloseTo(16, 0);
+  const wedge = await fingers(['tri'], [-0.3, 0.2], [0.3, 0.2], [-20, 0], [20, 0], true);
+  expect(wedge.dw * 1.2).toBeCloseTo(32, 0);
+  expect(wedge.h).toBe(1);
+  await expect(last).toHaveText('Готово? Держите клавишу C.', { timeout: 5000 });
+
+  // Пределы.
+  for (const [x, y] of [[900, 0], [900, 900], [0, 900]]) {
+    const big = await fingers(flat, [-0.4, -0.4], [0.4, 0.4], [-x, -y], [x, y], true);
+    expect(big.long).toBeLessThanOrEqual(0.9001);
+    expect(big.area).toBeLessThanOrEqual(0.3501);
+  }
+  const thin = await fingers(flat, [0, -0.5], [0, 0.5], [0, 0], [0, -1], true);
+  expect(thin.h).toBe(1);
+  expect(thin.plate).toBeCloseTo(thin.long, 6);
+  expect((await fingers(flat, O, [400, 0], O, [1, 0])).points).toBeGreaterThanOrEqual(47.9);
+  expect(errors).toEqual([]);
+});
+
+test('создание: прямоугольный треугольник от двойного тапа, страница под пальцем не едет', async ({ page }) => {
+  const errors = await begin(page);
+  await until(page, "a.state === 'picture' && a.picture.settled");
+  const r = await page.evaluate(() => {
+    interface F { index: number; form: string; visible: boolean; w: number; h: number; next: () => void }
+    interface Plate { id: number; form: string; poly: number[][] }
+    const { picture } = (window as unknown as { sup: { picture: { stack: F[]; plates: () => Plate[]; voice: (f: F) => { form: string } } } }).sup;
+    const f = picture.stack.find((s) => s.visible && s.form === 'tri')!;
+    const area = (p: number[][]) => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2;
+    const plate = () => picture.plates().find((p) => p.id === f.index)!;
+    const before = area(plate().poly);
+    f.next();
+    const { poly, form } = plate(), [a, b, c] = poly, dot = (b[0] - a[0]) * (c[0] - a[0]) + (b[1] - a[1]) * (c[1] - a[1]);
+    const got = { form: f.form, plate: form, voice: picture.voice(f).form, points: poly.length, dot, area: area(poly) / before };
+    f.next();
+    // Палец на холсте, мимо переключателей.
+    const sheet = document.getElementById('sheet')!;
+    const send = (type: string, y: number) => { const t = new Touch({ identifier: 1, target: sheet, clientX: 100, clientY: y }); return !sheet.dispatchEvent(new TouchEvent(type, { touches: [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+    return { ...got, after: f.form, touch: [send('touchstart', 100), send('touchmove', 102), send('touchmove', 106)] };
+  });
+  expect(r).toMatchObject({ form: 'right', plate: 'tri', voice: 'tri', points: 3, after: 'circle' });
+  expect(r.dot).toBeCloseTo(0, 6);
+  expect(r.area).toBeCloseTo(1, 6);
+  // Лёгкая дрожь остаётся касанием, движение забирает игра.
+  expect(r.touch).toEqual([false, false, true]);
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
+test('создание: кручение не засчитывает шаг с размером', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('arteffect-hints', JSON.stringify(['look', 'more', 'less', 'tap', 'move', 'double'])));
+  const errors = await begin(page);
+  await until(page, "a.state === 'picture' && a.picture.settled");
+  const last = page.locator('#journal p:not(.bye)').last();
+  await expect(last).toHaveText('Колесо над фигурой повернёт её.');
+  /** Второй палец в стороне: угол и расстояние от середины фигуры. */
+  const finger = (type: string, id: number, far = 0, deg = 0) => page.evaluate(({ type, id, far, deg }) => {
+    interface F { visible: boolean; w: number; h: number; x: number; y: number }
+    const w = window as unknown as { spot?: number[]; sup: { picture: { stack: F[]; aspect: number; hit: (x: number, y: number, m: number) => F } } }, { picture } = w.sup;
+    const stage = document.getElementById('art')!, r = stage.getBoundingClientRect(), u = Math.min(r.width / Math.sqrt(picture.aspect), r.height * Math.sqrt(picture.aspect));
+    if (!w.spot) {
+      const f = picture.stack.filter((s) => s.visible && picture.hit(s.x, s.y, 0) === s).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+      w.spot = [f.x * u + r.left + r.width / 2, f.y * u + r.top + r.height / 2];
+    }
+    const q = (deg * Math.PI) / 180;
+    stage.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: w.spot[0] + far * Math.cos(q), clientY: w.spot[1] + far * Math.sin(q), button: 0, bubbles: true }));
+  }, { type, id, far, deg });
+  await finger('pointerdown', 1);
+  await finger('pointerdown', 2, 260, 0);
+  // Крутят долго, и расстояние гуляет от 260 до 420 точек.
+  for (let i = 1; i <= 60; i++) { await finger('pointermove', 2, 260 + 160 * Math.sin(i / 8) ** 2, i * 3); await page.waitForTimeout(40); }
+  await finger('pointerup', 2); await finger('pointerup', 1);
+  await expect(last).toHaveText('Shift и колесо: другой размер.');
+  await page.waitForTimeout(1200);
+  await expect(last).toHaveText('Shift и колесо: другой размер.');
+  // Новый жест: теперь засчитано.
+  await finger('pointerdown', 1);
+  await finger('pointerdown', 2, 260, 0);
+  for (let i = 1; i <= 20; i++) await finger('pointermove', 2, 260 + 10 * i, 0);
+  await finger('pointerup', 2); await finger('pointerup', 1);
+  await expect(last).toHaveText('Alt и колесо: длиннее или короче.', { timeout: 5000 });
+  expect(errors).toEqual([]);
 });
 
 interface Glass { step: number; wide: number; asked: number }
@@ -252,4 +389,159 @@ test('создание: мало форм, об этом сказано, и ну
   expect((await glass(page)).step).toBe(0);
   await lookAround(page);
   await until(page, "a.state === 'picture'", 8000);
+});
+
+interface Sent { type: string; size: number }
+type Kept = { sent: Sent[]; sup: { hang: { stage: string }; save: { open: boolean; busy: unknown; made: { space: { video: Blob | null; image: Blob } | null; sheet: { video: Blob | null; image: Blob } | null } } } };
+/** Системное меню подменено: запоминает файлы, первый раз его «закрывают». */
+async function hung(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Kept;
+    w.sent = [];
+    navigator.canShare = () => true;
+    navigator.share = async (d) => {
+      const f = d!.files![0];
+      w.sent.push({ type: f.type, size: f.size });
+      if (w.sent.length === 1) throw new DOMException('closed', 'AbortError');
+    };
+  });
+  const errors = await begin(page);
+  await toSpace(page);
+  await page.mouse.click(195, 420);
+  await until(page, "a.hang.stage === 'hang'");
+  return errors;
+}
+/** Касание мимо фигур: верх экрана, там только небо. */
+const free = (page: Page) => page.mouse.click(195, 40);
+/** Мышь ведёт взгляд под ноги (на лист) или обратно, по краю, мимо пластин. */
+async function tip(page: Page, down: boolean) {
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(368, down ? 770 : 20);
+    await page.mouse.down();
+    await page.mouse.move(368, down ? 20 : 500, { steps: 12 });
+    await page.mouse.up();
+  }
+  await until(page, down ? 'a.hang.lay === 1' : 'a.hang.lay === 0', 6000);
+}
+
+test('создание: арт сохраняется из мира и с листа, видео со звуком и картинка', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = await hung(page);
+  const lines = page.locator('#save .line');
+  // Чисто, пока не коснулись пустого места. О касании говорит подсказка.
+  await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 14_000 });
+  await expect(lines).toHaveCount(0);
+  await free(page);
+  await expect(lines).toHaveText(['Сохранить']);
+  await expect(page.locator('#journal')).toHaveText('');
+  await free(page);
+  await expect(lines).toHaveCount(0);
+  // Фигура меню не открывает.
+  await page.mouse.click(195, 420);
+  await page.waitForTimeout(200);
+  await expect(lines).toHaveCount(0);
+  // На листе то же. Поворот меню не трогает.
+  await tip(page, true);
+  await expect(lines).toHaveCount(0);
+  await free(page);
+  await expect(lines).toHaveText(['Сохранить']);
+  expect((await lines.first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await expect(lines.first()).toHaveCSS('color', 'rgb(20, 19, 18)');
+  await tip(page, false);
+  await expect(lines).toHaveText(['Сохранить']);
+
+  await lines.first().click();
+  await expect(page.locator('#save .scale')).toBeVisible();
+  // Шкалу касанием не спрятать, готовое появляется само, и вот его уже можно убрать.
+  await free(page);
+  await expect(page.locator('#save .scale')).toBeVisible();
+  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await free(page);
+  await expect(page.locator('#save')).toBeHidden();
+  await free(page);
+  // Повернули: готовое видно и здесь, пока не открыли меню отправки.
+  await tip(page, true);
+  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await lines.nth(0).click();
+  await expect(lines).toHaveText(['Сохранить']);
+  await lines.first().click();
+  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await lines.nth(1).click();
+  await lines.nth(0).click();
+  // Вернулись в мир: там его готовый ролик, можно отправить ещё раз.
+  await tip(page, false);
+  await expect(lines).toHaveText(['Видео', 'Картинка']);
+  await lines.nth(0).click();
+
+  const got = await page.evaluate(async () => {
+    const w = window as unknown as Kept, { space, sheet } = w.sup.save.made;
+    const about = async (m: { video: Blob | null; image: Blob }) => {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.src = URL.createObjectURL(m.video!);
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; });
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const corner = async (at: number) => {
+        v.currentTime = at;
+        await new Promise((r) => (v.onseeked = r));
+        c.drawImage(v, 0, 0, 300, 150);
+        const px = (x: number, y: number) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3);
+        return { corner: px(20, 75), middle: px(150, 75) };
+      };
+      const sound = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await m.video!.arrayBuffer());
+      const d = sound.getChannelData(0), loud = (a: number, b: number) => Math.max(...d.slice(a * 48000, b * 48000).map(Math.abs));
+      const png = await createImageBitmap(m.image);
+      return { size: [v.videoWidth, v.videoHeight, png.width, png.height], video: v.duration, audio: sound.duration, middle: loud(5, 7), strike: loud(12.7, 13.2), end: loud(15.54, 15.56), first: await corner(0), last: await corner(15.4) };
+    };
+    return { sent: w.sent, space: await about(space!), sheet: await about(sheet!) };
+  });
+  expect(got.sent.map((s) => s.type)).toEqual(['video/mp4', 'image/png', 'video/mp4', 'video/mp4']);
+  expect(got.sent[3].size).toBe(got.sent[0].size);
+  for (const m of [got.space, got.sheet]) {
+    expect(m.size).toEqual([1080, 1920, 1080, 1920]);
+    expect(m.video).toBeCloseTo(15.58, 1);
+    expect(Math.abs(m.video - m.audio)).toBeLessThan(0.035);
+    expect(m.middle).toBeGreaterThan(0.03);
+    expect(m.strike).toBeGreaterThan(0.01);
+    expect(m.end).toBeLessThan(0.002);
+    // Конец одинаковый: чёрный квадрат на белом.
+    expect(Math.min(...m.last.corner)).toBeGreaterThan(200);
+    expect(Math.max(...m.last.middle)).toBeLessThan(40);
+  }
+  // На листе кадра места нет с первой секунды.
+  expect(Math.min(...got.sheet.first.corner)).toBeGreaterThan(200);
+  expect(Math.min(...got.space.first.corner)).toBeLessThan(200);
+  // Оба начинаются с чёрного квадрата.
+  for (const m of [got.space, got.sheet]) expect(Math.max(...m.first.middle)).toBeLessThan(40);
+
+  // Сложили арт: файлов больше нет.
+  await page.keyboard.down('c');
+  await expect(lines).toHaveCount(0);
+  await until(page, "a.hang.stage === 'shut'");
+  await page.keyboard.up('c');
+  expect(await page.evaluate(() => (window as unknown as Kept).sup.save.made)).toEqual({ space: null, sheet: null });
+  expect(errors).toEqual([]);
+});
+
+test('создание: без кодирования звука остаётся картинка, ладонь отменяет сборку', async ({ page }) => {
+  await page.addInitScript(() => delete (window as unknown as { AudioEncoder?: unknown }).AudioEncoder);
+  const errors = await hung(page);
+  const lines = page.locator('#save .line');
+  await free(page);
+  await expect(lines).toHaveText(['Сохранить']);
+  await lines.first().click();
+  await expect(lines).toHaveText(['Картинка'], { timeout: 20_000 });
+  await lines.first().click();
+  await expect(lines).toHaveText(['Картинка']);
+  // Второй режим: нажали и сразу закрыли ладонью.
+  await tip(page, true);
+  await lines.first().click();
+  await tip(page, false);
+  await page.keyboard.down('c');
+  await until(page, "a.hang.stage === 'shut'");
+  await page.keyboard.up('c');
+  await until(page, "a.state === 'look'", 6000);
+  expect(await page.evaluate(() => (window as unknown as Kept).sup.save)).toMatchObject({ busy: null, made: { space: null, sheet: null } });
+  await expect(page.locator('#save')).toBeHidden();
+  expect(errors).toEqual([]);
 });

@@ -20,6 +20,27 @@ export function sheet(w, h, read = false) {
   return g;
 }
 
+/**
+ * Кадр места для ролика: 9:16, обычно шире экрана. От нажатия телефон вздрагивает, поэтому самый резкий из нескольких.
+ * part: какую часть его высоты занимает экран с пропорциями aspect.
+ */
+export async function sharpest(eye, aspect, shots = 5, gap = 70) {
+  const part = visible(eye, aspect).h / visible(eye, 9 / 16).h, probe = sheet(320, 320, true);
+  let best = null, top = -1;
+  for (let i = 0; i < (eye.still ? 1 : shots); i++) {
+    if (i) await new Promise((r) => setTimeout(r, gap));
+    const v = visible(eye, 9 / 16), k = Math.min(1, 1920 / v.h), g = sheet(Math.round(v.w * k), Math.round(v.h * k));
+    g.drawImage(eye.image, v.x, v.y, v.w, v.h, 0, 0, g.canvas.width, g.canvas.height);
+    // Точка в точку из середины: при уменьшении смаз не виден.
+    probe.drawImage(g.canvas, (g.canvas.width - 320) / 2, (g.canvas.height - 320) / 2, 320, 320, 0, 0, 320, 320);
+    const d = probe.getImageData(0, 0, 320, 320).data;
+    let edges = 0;
+    for (let n = 0; n < d.length - 1284; n += 8) edges += (d[n + 1] - d[n + 5]) ** 2 + (d[n + 1] - d[n + 1281]) ** 2;
+    if (edges > top) { top = edges; best = g.canvas; }
+  }
+  return { canvas: best, part };
+}
+
 /** Восемь раз в секунду: закрыта ли камера и меняется ли кадр. Пороги из игры. */
 export class Watch {
   closed = false; luma = 0.5; detail = 0.1; change = 0; usual = 0.4;

@@ -4,16 +4,17 @@ import { SILENT } from '../music';
 import { TEXT } from '../texts';
 import { clamp, degToRad, forwardOf, pitchOf, radToDeg, yawOf } from '../util';
 import { PAPER, mainColor } from './compose.js';
-import { Motion, Watch, photoEye, sharedEye, sheet, visible } from './eye.js';
+import { Motion, Watch, photoEye, sharedEye, sharpest, sheet, visible } from './eye.js';
 import { Hang, lookAt } from './hang.js';
 import { Paint } from './paint.js';
 import { MAX, MIN, Picture } from './picture.js';
 import { INK } from './space.js';
+import { Save } from './save/save.js';
 import { Sound } from './sound.js';
 import { Haptics, Touch } from './touch.js';
 import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, CLOSE = [20, 28], READ = 1000, LENS = Math.tan(Math.PI / 6);
+const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [10, 18], CLOSE = [20, 28], READ = 1000, LENS = Math.tan(Math.PI / 6);
 /** Зерно камеры: как в конце вступления. В пространстве сильнее, вместе с пластинами. */
 const GRAIN = 0.035, SPACE_GRAIN = 0.075;
 /** Воздух, в котором ничего не происходит. */
@@ -43,6 +44,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   let W = 1, H = 1, dpr = 1, running = false, clock = 0;
   let state = 'start'; // start, look, measure, picture, done, space
   let eye = photo ? photoEye(photo) : sharedEye(source), picture = null, frozen = null, hang = null, rest = 0, pulse = 0;
+  const save = new Save($('save'), (flat) => ({ shot: { flat, picture, lens: lens(), place: flat ? null : sharpest(eye, W / H) }, voices: picture.voices(), form: sound.form }));
   const gaze = { yaw: 0, pitch: 0 }; // куда смотрит мышь, когда вместо камеры фото
   /** Окно: есть ли оно, открылось ли, раскрылось ли, каким должно быть; сколько игрок водил телефоном; когда просили выбрать вид. */
   const glass = { on: false, open: 0, wide: 0, step: 0, moved: 0, asked: Infinity, first: false, through: false };
@@ -54,7 +56,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   // ---------- Подсказки: каждая живёт, пока жест не сделан ----------
 
   const say = TEXT.art[mac ? 'desktop' : 'phone'];
-  const HINTS = ['more', 'less', 'tap', 'move', 'double', 'turn', 'fling', 'hold', 'palm'];
+  const HINTS = ['more', 'less', 'tap', 'move', 'double', 'turn', 'size', 'pull', 'fling', 'hold', 'palm'];
   const KEY = 'arteffect-hints';
   const learned = new Set();
   try { if (hints) localStorage.removeItem(KEY); JSON.parse(localStorage.getItem(KEY) ?? '[]').forEach((k) => learned.add(k)); } catch { /* память закрыта: подсказки начнутся заново */ }
@@ -71,7 +73,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   /** О цвете просили, когда окно открылось. */
   let colorAsked = false;
   /** Прибавлять или убирать нечего: подсказка ждёт следующей картины и не держит остальные. */
-  const possible = (k) => (k === 'more' ? picture.count < Math.min(MAX, picture.figures.length) : k !== 'less' || picture.count > MIN);
+  const possible = (k) => (k === 'more' ? picture.count < Math.min(MAX, picture.figures.length) : k === 'pull' ? picture.figures.some((f) => f.visible && f.sides) : k !== 'less' || picture.count > MIN);
   /** Просили подержать, а коснулись коротко. */
   let longer = false;
   let told = '', toldAt = 0;
@@ -87,6 +89,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (state === 'done') return tell(say.done, true);
     if (state === 'space') {
       if (hang.stage === 'shut') return tell(say.back, true);
+      if (hang.stage === 'hang' && !learned.has('menu') && !hang.fold && hang.hung >= MENU[0] && hang.hung < MENU[1]) return tell(say.menu, true);
       if (hang.stage === 'hang') return tell(!learned.has('close') && !hang.fold && !hang.lay && hang.seen >= CLOSE[0] && hang.seen < CLOSE[1] ? say.close : '', true);
       if (hang.stage !== 'aim' || hang.time < 0.8) return tell('');
       if (hang.lost) return tell(say.lost, true);
@@ -151,14 +154,16 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     // Окно учит и связывает с квадратом, следующим артам оно не нужно.
     if (!failed) glass.on = !learned.has('look');
     Object.assign(glass, { step: 0, moved: 0, asked: Infinity, first: !failed && !learned.has('look'), through: false });
-    state = 'look'; since = still = 0; picture = frozen = hang = null;
+    state = 'look'; since = still = 0; picture = frozen = hang = null; save.clear();
     // Неудача с фото: само оно не изменится, нужно другое.
     if (failed && eye.still) { state = 'start'; pick('Здесь мало форм. Выберите другое фото.'); }
   }
 
   // ---------- Жесты ----------
 
-  const homes = new Map(), angles = new Map();
+  const homes = new Map(), angles = new Map(), sizes = new Map(), SMALL = 48;
+  /** Когда лёг второй палец. */
+  let second = 0;
   const touch = new Touch(stage, {
     find: (x, y, min) => (state === 'picture' && picture.settled && !picture.gather ? picture.hit(...toField(x, y), min / unit()) : undefined),
     press(f) { f.kick(f.index % 2 ? -1 : 1); f.held = true; f.tx = f.x; f.ty = f.y; homes.set(f, [f.x, f.y]); haptics.buzz(10); sound.metal.strike(picture.voice(f)); sound.spot?.(f.index); },
@@ -171,12 +176,39 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
       sound.metal.bow(picture.voice(f));
       if (Math.abs(d) > 8) learn('turn');
     },
-    wheel(f, d) { picture.twist(f, f.ta + Math.max(-60, Math.min(60, d)) * 0.12); learn('turn'); },
-    drop(f) { f.held = false; angles.delete(f); sound.metal.release(f.index); picture.drop(f); learn('move'); },
-    cancel(f) { f.held = false; angles.delete(f); sound.metal.release(f.index); picture.drop(f); },
+    spread(f) { sizes.set(f, [f.w, f.h]); },
+    scale(f, k) {
+      picture.resize(f, sizes.get(f), k, null, SMALL / unit());
+      sound.metal.bow(picture.voice(f));
+      // Строка пришла посреди кручения: нужен новый жест, расстояние между пальцами гуляет само.
+      if (Math.abs(Math.log(k)) > 0.18) learn('size', told === say.size && second > toldAt);
+    },
+    grip(f, x, y, min) {
+      second = performance.now();
+      const on = !!f.sides && picture.on(f, ...toField(x, y), min / unit());
+      if (on) sizes.set(f, [f.w, f.h]);
+      return on;
+    },
+    pull(f, was, now) {
+      const u = unit(), r = degToRad(f.ta), c = Math.cos(r), s = Math.sin(r), from = sizes.get(f);
+      // Насколько пальцы разошлись вдоль стороны. Дрожь до 8 точек не в счёт.
+      const [dw, dh] = [[c, s], [-s, c]].map(([x, y]) => { const d = Math.abs(now[0] * x + now[1] * y) - Math.abs(was[0] * x + was[1] * y); return (Math.sign(d) * Math.max(0, Math.abs(d) - 8)) / u; });
+      picture.pull(f, from, dw, dh, SMALL / u);
+      if (Math.max(Math.abs(Math.log(f.w / from[0])), Math.abs(Math.log(f.h / from[1]))) > 0.1) learn('pull');
+    },
+    wheel(f, d, { shiftKey, altKey }) {
+      if (shiftKey || altKey) {
+        const axis = altKey && f.sides ? 'w' : null;
+        picture.resize(f, [f.w, f.h], Math.exp(-clamp(d, -60, 60) * 0.004), axis, SMALL / unit(), true); f.settle();
+        return learn(altKey ? 'pull' : 'size');
+      }
+      picture.twist(f, f.ta + Math.max(-60, Math.min(60, d)) * 0.12); learn('turn');
+    },
+    drop(f) { f.held = false; angles.delete(f); sizes.delete(f); sound.metal.release(f.index); f.settle(); picture.drop(f); learn('move'); },
+    cancel(f) { f.held = false; angles.delete(f); sizes.delete(f); sound.metal.release(f.index); f.settle(); picture.drop(f); },
     fling(f, vx, vy) { f.held = false; sound.metal.fling(picture.voice(f), Math.sign(vx)); picture.throw(f, vx / unit(), vy / unit(), homes.get(f)); haptics.buzz(8); learn('fling'); },
-    // «Держите её. Вторым пальцем поверните.»: пока учат этому, удержание окна не открывает.
-    mayHold: () => told !== say.turn,
+    // Пока учат второму пальцу, удержание окна не открывает.
+    mayHold: () => told !== say.turn && told !== say.size && told !== say.pull,
     hold(f) { colorAsked = told === say.hold || told === say.longer; f.window = true; sound.metal.bow(picture.voice(f)); haptics.buzz(25); },
     release(f, taken) {
       f.held = false; f.window = false; sound.metal.release(f.index);
@@ -304,7 +336,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
         // Та же ладонь, что собирала картину: арт складывается в чёрный квадрат.
         // На листе ладонь не считается: телефон могли положить на стол.
         palm = shut && !finger && !hang.lay ? palm + dt : 0;
-        if (hang.shutter(pushes(), palm > 0, dt)) { rest = 0; learn('close', true); haptics.buzz([20, 60, 20]); thump(); }
+        if (hang.shutter(pushes(), palm > 0, dt)) { rest = 0; save.clear(); learn('close', true); haptics.buzz([20, 60, 20]); thump(); }
       } else if (hang.stage === 'shut') {
         rest = shut ? 0 : rest + dt;
         if (rest >= REST) { hang.leave(); sound.leave(); }
@@ -355,7 +387,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   stage.addEventListener('pointerdown', (e) => {
     if (!(state === 'space' || (yard && state === 'look')) || finger) return;
     const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = state === 'space' ? hang.find(x, y, lens()) : null;
-    finger = { pointer: e.pointerId, x, y, x0: x, y0: y, id: hit?.id ?? null, plate: !!hit, moved: false };
+    finger = { pointer: e.pointerId, x, y, x0: x, y0: y, id: hit?.id ?? null, plate: !!hit, free: !hit && hang?.stage === 'hang', moved: false };
     if (!hit) return;
     hang.body.press(hit.id, hit.x, hit.y);
     hang.ring(hit.x, hit.y, 0.007);
@@ -366,6 +398,8 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (!finger || e.pointerId !== finger.pointer) return;
     if (finger.id !== null) hang?.body.release(finger.id);
     if (state === 'space' && hang.stage === 'aim' && !finger.moved && hang.time > 0.6 && e.type === 'pointerup') release();
+    // Касание мимо фигур: меню открылось или закрылось.
+    if (state === 'space' && finger.free && hang.stage === 'hang' && !hang.fold && !finger.moved && e.type === 'pointerup') { save.tap(); learn('menu', true); }
     finger = null; lifted = performance.now();
   };
   addEventListener('pointerup', lift);
@@ -467,6 +501,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     think(dt);
     paint();
     hint();
+    save.update(state === 'space' && hang.stage === 'hang' && !hang.fold, hang?.lay > 0.5);
     hud.paper((hang?.white ?? picture?.white ?? 0) > 0.5);
     hud.update(dt);
     if (debug) out.textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}${sound.now ? `, такт ${sound.now.bar} из ${sound.form.bars}, ${sound.now.way.part}, сила ${sound.now.way.e.toFixed(2)}` : ''}`;
@@ -499,7 +534,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
       requestAnimationFrame(frame);
     },
   };
-  if (debug || mac) window.sup = Object.assign(api, { sound, motion, watch, learned, gaze, lens, glass, tilt: (v) => (keyLean = v) });
+  if (debug || mac) window.sup = Object.assign(api, { sound, save, motion, watch, learned, gaze, lens, glass, tilt: (v) => (keyLean = v) });
   if (debug || mac) for (const [k, get] of Object.entries({ picture: () => picture, hang: () => hang, fps: () => fps })) Object.defineProperty(api, k, { get });
   return api;
 }

@@ -15,7 +15,7 @@ import { Spirits } from './spirits/spirits.js';
 import { Haptics, Touch } from './touch.js';
 import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [10, 18], CLOSE = [20, 28], READ = 1000, LENS = Math.tan(Math.PI / 6);
+const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], CLOSE = [34, 42], READ = 1000, LENS = Math.tan(Math.PI / 6);
 /** Зерно камеры: как в конце вступления. В пространстве сильнее, вместе с пластинами. */
 const GRAIN = 0.035, SPACE_GRAIN = 0.075;
 /** Воздух, в котором ничего не происходит. */
@@ -127,6 +127,10 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   sound.figures = () => picture?.voices() ?? [];
   /** Жители арта. ?spirits=0 выключает, имя или all зовут сразу. */
   const spirits = guests === '0' ? null : new Spirits(sound, guests);
+  const ALONE = 'arteffect-alone';
+  // Игрок их прятал: и на следующих артах их нет. Имя в адресе зовёт в любом случае.
+  try { if (spirits && !guests && localStorage.getItem(ALONE)) spirits.on = false; } catch { /* память закрыта */ }
+  save.guests = spirits && { get on() { return spirits.on; }, toggle() { spirits.toggle(); try { if (spirits.on) localStorage.removeItem(ALONE); else localStorage.setItem(ALONE, '1'); } catch { /* не страшно */ } } };
   worker.onmessage = ({ data }) => {
     if (data.id !== job || state !== 'measure') return;
     spent = data.ms;
@@ -335,8 +339,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     } else if (state === 'space') {
       for (const { id, vel } of sound.heard()) hang.sing(id, vel);
       hang.step(dt, beatNow(), facing());
-      // Никто не приходит, пока впереди подсказки о меню и о ладони.
-      spirits?.step(dt, { hang, lens: lens(), busy: save.open || !!save.busy, fps, hints: (!learned.has('menu') && hang.hung < MENU[1]) || (!learned.has('close') && hang.seen < CLOSE[1]) });
+      spirits?.step(dt, { hang, lens: lens(), busy: save.open || !!save.busy, fps });
       if (hang.stage === 'hang') {
         // Та же ладонь, что собирала картину: арт складывается в чёрный квадрат.
         // На листе ладонь не считается: телефон могли положить на стол.

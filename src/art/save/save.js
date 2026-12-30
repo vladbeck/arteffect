@@ -1,4 +1,4 @@
-// Меню готового арта: «Сохранить», шкала, «Видео» и «Картинка». Открыто, только пока его позвали.
+// Меню готового арта: «Сохранить», шкала, «Видео» и «Картинка», ниже жители. Открыто, только пока его позвали.
 import { TEXT } from '../../texts';
 
 export class Save {
@@ -9,6 +9,8 @@ export class Save {
   /** Сколько собирался последний, секунды. */
   spent = 0;
   open = false;
+  /** Жители арта: { on, toggle }. null: их нет. */
+  guests = null;
   /** Готово, но игрок этого ещё не видел. */
   #due = false;
   #fresh = null; #shown = ''; #job = 0; #bar;
@@ -23,7 +25,7 @@ export class Save {
     if (!hangs) this.open = false;
     else if (this.#due) { this.open = true; this.#due = false; }
     const mode = flat ? 'sheet' : 'space', ready = this.#fresh ?? (this.made[mode] ? mode : null);
-    const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : ready ? `ready ${ready}` : `ask ${mode}`;
+    const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : `${ready ? `ready ${ready}` : `ask ${mode}`} ${this.guests?.on ?? ''}`;
     if (show !== this.#shown) this.#draw(show, mode, ready);
     if (show === 'busy') this.#bar.style.setProperty('--k', String(this.busy.k));
   }
@@ -51,10 +53,14 @@ export class Save {
       this.#bar.setAttribute('aria-label', TEXT.save.save);
       return this.root.append(this.#bar);
     }
-    if (!ready) return this.#line(TEXT.save.save, () => this.#start(mode));
-    const { image, video } = this.made[ready];
-    if (video) this.#line(TEXT.save.video, () => this.#send(ready, video, 'arteffect.mp4'));
-    this.#line(TEXT.save.image, () => this.#send(ready, image, 'arteffect.png'));
+    if (!ready) this.#line(TEXT.save.save, () => this.#start(mode));
+    else {
+      const { image, video } = this.made[ready];
+      if (video) this.#line(TEXT.save.video, () => this.#send(ready, video, 'arteffect.mp4'));
+      this.#line(TEXT.save.image, () => this.#send(ready, image, 'arteffect.png'));
+    }
+    // Меню уходит: теперь смотрят на арт.
+    if (this.guests) this.#line(this.guests.on ? TEXT.save.hide : TEXT.save.call, () => { this.guests.toggle(); this.open = false; });
   }
   #line(text, run) {
     const b = document.createElement('button');

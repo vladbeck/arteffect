@@ -41,7 +41,7 @@ function scene(seed: number, only: string | null = 'mower', plates: unknown[] | 
     frame(eye = lookAt(0, 0), busy = false, fps = 60) {
       t += 1 / 60;
       hang.step(1 / 60, 0.5, eye);
-      spirits.step(1 / 60, { hang, lens, hints: false, busy, fps });
+      spirits.step(1 / 60, { hang, lens, busy, fps });
       hang.pose(eye, lens);
       return spirits.build() as number[];
     },
@@ -260,7 +260,8 @@ test('спириты: самолёт раз за круг, в теме, посл
   const s = scene(9, null);
   const planes = () => s.spirits.visits.filter((v: { plane: unknown }) => v.plane).length;
   const run = (part: string, round: number, sec: number) => { s.clock.now = { way: { part, round } }; let got = 0, was = planes(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = planes(); if (now > was) got++; was = now; } return got; };
-  expect(run('рост', 0, 60)).toBe(0);
+  // Первая группа рано, здесь это самолёт: пластина всадников занята. В счёт круга он не идёт.
+  expect(run('рост', 0, 60)).toBe(1);
   expect(s.spirits.count).toBeGreaterThanOrEqual(2);
   expect(run('тема', 0, 70)).toBe(1);
   expect(run('развитие', 0, 30)).toBe(0);
@@ -291,10 +292,12 @@ test('спириты: всадники скачут друг за другом, 
   expect(s.heard.filter((h) => h.kind === 'gallop').length).toBeGreaterThanOrEqual(1);
 });
 
-test('спириты: всадники раз за круг, в развитии', () => {
-  const s = scene(9, null), riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
-  const run = (part: string, round: number, sec: number) => { s.clock.now = { way: { part, round } }; let got = 0, was = riders(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = riders(); if (now > was) got++; was = now; } return got; };
-  expect(run('рост', 0, 40)).toBe(0);
+test('спириты: первая группа рано, дальше всадники раз за круг, в развитии', () => {
+  const s = scene(9, null), groups = () => s.spirits.visits.filter((v: { lead: unknown }) => v.lead).length, riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
+  const run = (part: string, round: number, sec: number, count = riders) => { s.clock.now = { way: { part, round } }; let got = 0, was = count(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = count(); if (now > was) got++; was = now; } return got; };
+  // Первая группа рано, в любой части. В счёт круга не идёт.
+  expect(run('рост', 0, 14, groups)).toBe(0);
+  expect(run('рост', 0, 40, groups)).toBe(1);
   expect(run('развитие', 0, 60)).toBe(1);
   expect(run('развитие', 1, 60)).toBe(1);
 });
@@ -452,16 +455,54 @@ test('спириты в игре: часы звука встали, игра п�
   expect(errors).toEqual([]);
 });
 
+test('спириты: первый почти сразу, второй через два такта, спрятать и позвать', () => {
+  const s = scene(9, null), hung = () => s.hang.hung;
+  s.until(() => s.spirits.visits.some((v: { raw: number }) => v.raw >= 0), 10);
+  expect(hung()).toBeLessThan(4);
+  const first = s.spirits.visits[0];
+  expect(first.ray).toBeTruthy();
+  s.until(() => s.spirits.visits.length === 2, 10);
+  expect((s.spirits.visits[1].start - first.start) / 16).toBe(2);
+  // Спрятали: за треть секунды никого, и новые не идут.
+  s.until(() => first.raw > 40);
+  s.spirits.toggle();
+  for (let i = 0; i < 30; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+  for (let i = 0; i < 1800; i++) s.frame();
+  expect(s.spirits.visits).toHaveLength(0);
+  s.spirits.toggle();
+  s.until(() => s.spirits.visits.some((v: { raw: number }) => v.raw >= 0), 3);
+});
+
+test('спириты в игре: меню прячет и зовёт, выбор помнится', async ({ page }) => {
+  const errors = await open(page, '', ['look', 'close']);
+  const lines = page.locator('#save .line'), empty = () => page.mouse.click(195, 40);
+  await until(page, 'a.spirits.visits[0]?.raw > 20');
+  await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 14_000 });
+  await empty();
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await page.screenshot({ path: 'test-results/shots/9-menu.png' });
+  await lines.nth(1).click();
+  await expect(lines).toHaveCount(0);
+  await until(page, 'a.spirits.visits.length === 0');
+  expect(await page.evaluate(() => localStorage.getItem('arteffect-alone'))).toBe('1');
+  await empty();
+  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей']);
+  await lines.nth(1).click();
+  await until(page, 'a.spirits.visits.length > 0');
+  expect(await page.evaluate(() => localStorage.getItem('arteffect-alone'))).toBeNull();
+  expect(errors).toEqual([]);
+});
+
 test('спириты в игре: ?spirits=0 выключает', async ({ page }) => {
   const errors = await open(page, '&spirits=0', ['look', 'menu', 'close']);
   expect(await get(page, (a) => a.spirits)).toBeNull();
   expect(errors).toEqual([]);
 });
 
-test('спириты в игре: сами приходят не раньше 15 секунд', async ({ page }) => {
+test('спириты в игре: сами приходят почти сразу', async ({ page }) => {
   const errors = await open(page, '', ['look', 'menu', 'close']);
-  await until(page, 'a.hang.seen > 14.5', 30_000);
-  expect(await get(page, (a) => a.spirits!.count)).toBe(0);
-  await until(page, 'a.spirits.visits[0]?.raw > 20', 15_000);
+  await until(page, 'a.spirits.visits[0]?.raw >= 0', 8_000);
+  expect(await get(page, (a) => a.hang!.hung)).toBeLessThan(5);
   expect(errors).toEqual([]);
 });

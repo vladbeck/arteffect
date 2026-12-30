@@ -11,7 +11,7 @@ import { RIDER, gallop, rides } from './riders.js';
 import { FALL, READY, ROOM, TEAM, chute, drill, float, path, plane, rows } from './squad.js';
 import { Voice } from './voice.js';
 
-const BAR = 16, FIRST = 15, QUIET = 8 * BAR, MOST = 3, CROWD = 7, LONG = 126, SNAP = 0.08, FLEE = 0.3, AHEAD = 0.2, SLOW = 34, SUNK = 1.3;
+const BAR = 16, FIRST = 1.5, GROUP = 16, WAITED = 40, QUIET = 8 * BAR, MOST = 3, CROWD = 7, LONG = 126, SNAP = 0.08, FLEE = 0.3, AHEAD = 0.2, SLOW = 34, SUNK = 1.3;
 /** Сколько свободного между двумя людьми, в ширинах арта. */
 const APART = TALL * 0.1, LAND = [-1, 1, 0, 1.8];
 /** Спрятан: за пластиной или, на узкой, линией в ребре. Наполовину. На виду. */
@@ -33,8 +33,12 @@ export class Spirits {
   /** Кто нарисован в этом кадре. */
   people = [];
   count = 0;
+  /** Игрок может спрятать их через меню. */
+  on = true;
   /** Группы: где им есть место, когда были в последний раз. */
   #squads = { plane: [], riders: [], carpenters: [] }; #nobridge = 0; #flew = null; #tries = []; #rounds = {}; #since = 0; #rest = 0; #kind = null; #blind = false;
+  /** Первая группа приходит рано, не дожидаясь своей части музыки: всадники, а если негде, самолёт. */
+  #met = false; #early = 'riders';
   #hang = null; #places = []; #left = []; #queue = []; #next = 0; #last = null; #came = new Set(); #dice = Math.random; #slow = 0; #pull = [0, 0]; #why = ''; #draw = new Draw();
 
   /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, или all, все без ожидания. */
@@ -47,12 +51,12 @@ export class Spirits {
   }
 
   #begin(hang) {
-    this.#hang = hang; this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false;
+    this.#hang = hang; this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false; this.#met = false; this.#early = 'riders';
     this.#left = hang.body.plates.flatMap((plate) => [...this.heroes, ...this.groups].map((hero) => [plate, hero])); this.#dice = dicer((this.sound.form?.seed ?? 1) + 7);
   }
 
-  /** Каждый кадр после Hang.step. hints: подсказки ещё впереди, busy: открыто меню или идёт сохранение. */
-  step(dt, { hang, lens, hints, busy, fps }) {
+  /** Каждый кадр после Hang.step. busy: открыто меню или идёт сохранение. */
+  step(dt, { hang, lens, busy, fps }) {
     if (hang !== this.#hang) this.#begin(hang);
     if (!hang.view) return;
     const now = this.sound.step, gone = hang.stage !== 'hang' || hang.fold > 0 || hang.lay > 0;
@@ -60,13 +64,14 @@ export class Spirits {
     // Пауза только после ладони и листа. Раскрытие арта её не начинает.
     if (hang.fold > 0 || hang.lay > 0) this.#next = Math.max(this.#next, now + QUIET);
     if (gone) { if (hang.stage !== 'hang') this.visits = []; else this.#flee(); }
+    if (!this.on) this.#flee();
     // Места не меняются, пока арт висит. Понемногу за кадр, чтобы не было рывка.
     if (hang.stage === 'hang' && this.#left.length) { const [plate, hero] = this.#left.pop(); if (hero === 'plane') this.#squads.plane.push(...rows(new Edge(plate, hang.body, TEAM[0]))); else if (hero === 'riders') this.#squads.riders.push(...rides(new Edge(plate, hang.body, RIDER))); else if (hero === 'carpenters') this.#squads.carpenters.push(...bridges(new Edge(plate, hang.body, CREW[0]))); else this.#places.push(...new Edge(plate, hang.body, hero).places()); }
     this.visits = this.visits.filter((v) => this.#live(v, dt, now));
-    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = this.soon ? hang.hung >= 1 : hang.seen >= FIRST && !hints, part = this.sound.now?.way.part, most = Math.min(this.most, part === 'вступление' || part === 'возврат' || crowd ? 2 : MOST, CROWD - crowd);
-    this.#why = gone ? 'арт сложен, лежит или раскрывается' : this.#left.length ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) ? 'нет подходящего ребра' : !time ? 'рано или впереди подсказки' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
+    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.soon ? 1 : FIRST), part = this.sound.now?.way.part, most = Math.min(this.most, part === 'вступление' || part === 'возврат' || crowd || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, CROWD - crowd);
+    this.#why = gone ? 'арт сложен, лежит или раскрывается' : !this.on ? 'спрятаны' : this.#left.length ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
     if (!this.#why && !(this.#due(now, part, crowd) && this.#call(lens, now, alone))) {
-      if (alone >= most || !this.heroes.length) this.#why = this.heroes.length ? 'больше пока нельзя' : this.#blind && !crowd ? 'места есть, но не в кадре' : 'ждёт группу'; else this.#invite(lens, now, part);
+      if (alone >= most || !this.heroes.length) this.#why = this.heroes.length ? 'больше пока нельзя' : this.#blind && !crowd ? 'места есть, но не в кадре' : 'ждёт группу'; else if (now >= this.#next) this.#invite(lens, now, part);
     }
     this.#pull = this.#pull.map((v) => v * Math.exp(-dt / 0.1));
   }
@@ -83,19 +88,20 @@ export class Spirits {
     // Только что ушли от ладони: голос был приглушён.
     if (!this.visits.length) this.voice.wake();
     this.visits.push(v); this.#last = v.plate; this.#came.add(v.hero); this.#queue = []; this.count++; this.#since++;
-    // Один по кругу: следующий сразу за ним. Иначе через 3-5 тактов, в возврате реже.
-    this.#next = this.most === 1 ? now : v.start + BAR * (3 + Math.floor(this.#dice() * 3)) * (part === 'возврат' && !this.soon ? 2 : 1) - 1;
+    // Один по кругу: следующий сразу за ним. Второй на арте через два такта. Иначе через 3-5 тактов, в возврате реже.
+    this.#next = this.most === 1 ? now : this.count === 1 ? v.start + 2 * BAR - 1 : v.start + BAR * (3 + Math.floor(this.#dice() * 3)) * (part === 'возврат' && !this.soon ? 2 : 1) - 1;
   }
   // ---------- Группы ----------
 
   /** Раз за круг музыки: самолёт в теме, когда побывали двое, со спортсменами или с плотниками по очереди, всадники в развитии. С белым квадратом вместе не бывают. */
   #due(now, part, crowd) {
     if (!this.groups.length || crowd || now < this.#rest || this.visits.some((v) => v.ray && v.raw < 36)) return false;
-    const last = this.#kind, kind = this.soon ? (this.#since >= 2 || !this.heroes.length ? this.groups[(this.groups.indexOf(this.last) + 1) % this.groups.length] : null) : part === 'тема' && this.count >= 2 ? (this.#flew !== 'carpenters' && now >= this.#nobridge ? 'carpenters' : 'plane') : part === 'развитие' ? 'riders' : null;
+    const last = this.#kind, first = this.#first, kind = first ? this.#early : this.soon ? (this.#since >= 2 || !this.heroes.length ? this.groups[(this.groups.indexOf(this.last) + 1) % this.groups.length] : null) : part === 'тема' && this.count >= 2 ? (this.#flew !== 'carpenters' && now >= this.#nobridge ? 'carpenters' : 'plane') : part === 'развитие' ? 'riders' : null;
     if (kind !== last) this.#tries = [];
     this.#kind = kind;
-    return !!kind && (this.soon || this.#rounds[kind === 'riders' ? kind : 'plane'] !== this.sound.now.way.round);
+    return !!kind && (first || this.soon || this.#rounds[kind === 'riders' ? kind : 'plane'] !== this.sound.now.way.round);
   }
+  get #first() { return !this.soon && !this.#met && this.count >= 2 && this.#hang.hung >= GROUP; }
   /** Одно место за кадр. false: сейчас негде, пусть придёт кто-то один. */
   #call(lens, now, alone) {
     const kind = this.#kind, riders = kind === 'riders';
@@ -109,11 +115,11 @@ export class Spirits {
     const p = this.#tries.shift(), men = p && this.#free(p.edge.plate) && (riders ? this.#ride(p, CROWD - alone) : kind === 'carpenters' ? this.#build(p, lens, CROWD - alone) : this.#squad(p, lens, CROWD - alone));
     // Моста негде положить: тут же прилетят спортсмены.
     if (!men && !this.soon && kind === 'carpenters') { if (!this.#tries.length) this.#nobridge = now + 4 * BAR; return true; }
-    if (!men) { if (!this.#tries.length) { this.#rest = now + BAR; this.last = kind; } return this.#tries.length > 0; }
+    if (!men) { if (!this.#tries.length) { this.#rest = now + BAR; this.last = kind; if (this.#first) this.#early = riders ? 'plane' : 'riders'; } return this.#tries.length > 0; }
     const start = (Math.floor(now / BAR) + 1) * BAR;
     if (!this.visits.length) this.voice.wake();
     for (const v of men) v.start = start;
-    this.visits.push(...men); this.#last = p.edge.plate; this.#tries = []; this.#queue = []; this.#since = 0; this.#rounds[riders ? kind : 'plane'] = this.sound.now?.way.round ?? 0; if (!riders) this.#flew = kind; this.last = kind; this.count++;
+    this.visits.push(...men); this.#last = p.edge.plate; this.#tries = []; this.#queue = []; this.#since = 0; if (this.soon || this.sound.now?.way.part === (riders ? 'развитие' : 'тема')) this.#rounds[riders ? kind : 'plane'] = this.sound.now?.way.round ?? 0; this.#met = true; if (!riders) this.#flew = kind; this.last = kind; this.count++;
     this.#next = start + BAR * (3 + Math.floor(this.#dice() * 3)) - 1;
     return true;
   }
@@ -284,6 +290,9 @@ export class Spirits {
   }
 
   // ---------- Игрок ----------
+
+  /** Спрятать или позвать. Позвали: приходят сразу, без паузы. */
+  toggle() { this.on = !this.on; this.#next = 0; this.count = 0; }
 
   press(id) {
     for (const v of this.visits) {

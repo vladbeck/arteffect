@@ -33,7 +33,7 @@ export class Voice {
     else if (kind === 'wood') this.#wood(metal.tune(-5, 0), t, 0.03);
     else if (kind === 'split') { this.#wood(metal.tune(-5, 0), t, 0.022); this.#ring(metal.tune(-5, 0), t, 0.0085, 0.35); this.#ring(metal.tune(-5, 0) * 1.5, t, 0.0085, 0.4); }
     else if (kind === 'grind') this.#grind(metal.tune(10, k), t, long);
-    else if (kind === 'note') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.014, 0.95); this.#ring(f * (f < 220 ? 4 : 2), t, 0.017, 0.6); }
+    else if (kind === 'note') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.012, 0.95); this.#ring(f * (f < 220 ? 4 : 2), t, 0.0155, 0.6); }
     else if (kind === 'swell') for (const [up, level] of [[0.5, 0.01], [1, 0.008], [4, 0.014], [6, 0.007]]) this.#osc(metal.tune(-5, 0) * up, t, long + 0.25, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + long); g.exponentialRampToValueAtTime(0.0001, end); });
     else if (kind === 'lift') this.#ring(metal.tune(5, k) * 2, t, 0.024, 0.5);
     else if (kind === 'chord') for (let i = 0; i < k; i++) this.#ring(metal.tune(5, i) * 2, t, 0.028 / k, 1.2);
@@ -87,9 +87,9 @@ export class Voice {
     const six = 60 / 108 / 4, hits = [];
     for (let i = 0; i * six < long; i++) if (i % 4 < 3) hits.push([t + i * six, Math.sin(Math.PI * Math.min(1, (i * six + six) / (long + six))) * (i % 4 === 2 ? 1 : 0.65)]);
     const beat = (g, level, end) => { g.setValueAtTime(0, t); for (const [at, v] of hits) { g.setValueAtTime(0.0001, at); g.linearRampToValueAtTime(level * v + 0.0001, at + 0.002); g.exponentialRampToValueAtTime(0.0001, at + 0.06); } g.linearRampToValueAtTime(0, end); };
-    this.#osc(f, t, long + 0.1, (g, end) => beat(g, 0.018, end));
+    this.#osc(f, t, long + 0.1, (g, end) => beat(g, 0.012, end));
     this.#osc(f * 4, t, long + 0.1, (g, end) => beat(g, 0.012, end));
-    this.#noise(t, long + 0.1, 1900, 1.2, (g) => beat(g, 0.055, t + long + 0.1));
+    this.#noise(t, long + 0.1, 1900, 1.2, (g) => beat(g, 0.042, t + long + 0.1));
   }
   /** Бег: тихие шестнадцатые, дальше и дальше. */
   #run(t, long) {

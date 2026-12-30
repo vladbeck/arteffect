@@ -70,7 +70,7 @@ export const TEXT = {
 
   /** Подсказки создания артов. Ключи жестов те же, что в src/art/art.js. */
   /** Сохранение арта. */
-  save: { save: 'Сохранить', video: 'Видео', image: 'Картинка', name: 'Arteffect' },
+  save: { save: 'Сохранить', video: 'Видео', image: 'Картинка', hide: 'Спрятать жителей', call: 'Позвать жителей', name: 'Arteffect' },
   art: {
     phone: {
       through: 'Теперь смотрите через него.',

@@ -62,7 +62,7 @@ test('создание: картина, ладонь, место, возврат
   await until(page, "a.hang.stage === 'hang' && a.hang.fold === 0");
   expect(await art(page, (a) => a.sound.playing)).toBe(true);
 
-  await expect(journal).toHaveText('Клавиша C закроет её.', { timeout: 26_000 });
+  await expect(journal).toHaveText('Клавиша C закроет её.', { timeout: 40_000 });
   await page.keyboard.down('c');
   await until(page, "a.hang.stage === 'shut'");
   await expect(journal).toHaveText('Отпустите клавишу.');
@@ -429,10 +429,10 @@ test('создание: арт сохраняется из мира и с лис
   const errors = await hung(page);
   const lines = page.locator('#save .line');
   // Чисто, пока не коснулись пустого места. О касании говорит подсказка.
-  await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 14_000 });
+  await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 16_000 });
   await expect(lines).toHaveCount(0);
   await free(page);
-  await expect(lines).toHaveText(['Сохранить']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
   await expect(page.locator('#journal')).toHaveText('');
   await free(page);
   await expect(lines).toHaveCount(0);
@@ -444,33 +444,33 @@ test('создание: арт сохраняется из мира и с лис
   await tip(page, true);
   await expect(lines).toHaveCount(0);
   await free(page);
-  await expect(lines).toHaveText(['Сохранить']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
   expect((await lines.first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await expect(lines.first()).toHaveCSS('color', 'rgb(20, 19, 18)');
   await tip(page, false);
-  await expect(lines).toHaveText(['Сохранить']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
 
   await lines.first().click();
   await expect(page.locator('#save .scale')).toBeVisible();
   // Шкалу касанием не спрятать, готовое появляется само, и вот его уже можно убрать.
   await free(page);
   await expect(page.locator('#save .scale')).toBeVisible();
-  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
   await free(page);
   await expect(page.locator('#save')).toBeHidden();
   await free(page);
   // Повернули: готовое видно и здесь, пока не открыли меню отправки.
   await tip(page, true);
-  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
   await lines.nth(0).click();
-  await expect(lines).toHaveText(['Сохранить']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
   await lines.first().click();
-  await expect(lines).toHaveText(['Видео', 'Картинка'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
   await lines.nth(1).click();
   await lines.nth(0).click();
   // Вернулись в мир: там его готовый ролик, можно отправить ещё раз.
   await tip(page, false);
-  await expect(lines).toHaveText(['Видео', 'Картинка']);
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей']);
   await lines.nth(0).click();
 
   const got = await page.evaluate(async () => {
@@ -528,11 +528,11 @@ test('создание: без кодирования звука остаётс�
   const errors = await hung(page);
   const lines = page.locator('#save .line');
   await free(page);
-  await expect(lines).toHaveText(['Сохранить']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
   await lines.first().click();
-  await expect(lines).toHaveText(['Картинка'], { timeout: 20_000 });
+  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей'], { timeout: 20_000 });
   await lines.first().click();
-  await expect(lines).toHaveText(['Картинка']);
+  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей']);
   // Второй режим: нажали и сразу закрыли ладонью.
   await tip(page, true);
   await lines.first().click();

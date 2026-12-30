@@ -424,6 +424,46 @@ async function tip(page: Page, down: boolean) {
   await until(page, down ? 'a.hang.lay === 1' : 'a.hang.lay === 0', 6000);
 }
 
+test('создание: висящий арт можно править, пластина едет за пальцем и меняет форму', async ({ page }) => {
+  const errors = await hung(page);
+  await until(page, 'a.hang.hung > 2');
+  type Art = { picture: { figures: { index: number; form: string; tx: number; ty: number }[] }; hang: { yaw: number; editing: boolean; find(x: number, y: number, l: unknown): { id: number } | null }; lens(): unknown; save: { edits: number } };
+  const figure = (id: number) => page.evaluate((id) => { const { index, form, tx, ty } = (window as unknown as { sup: Art }).sup.picture.figures[id]; return { index, form, tx, ty }; }, id);
+  const under = (x: number, y: number) => page.evaluate(([x, y]) => { const a = (window as unknown as { sup: Art }).sup, r = document.getElementById('art')!.getBoundingClientRect(); return a.hang.find(x - r.left, y - r.top, a.lens())?.id ?? null; }, [x, y]);
+  /** Точка, где пластина видна с запасом. */
+  const spot = async (id: number) => {
+    for (let y = 100; y < 760; y += 30) for (let x = 24; x < 370; x += 24) if ((await Promise.all([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].map(([u, v]) => under(x + u, y + v)))).every((v) => v === id)) return [x, y];
+    throw new Error('пластины не видно');
+  };
+  // Быстро потянули: движется весь арт.
+  const yaw = () => page.evaluate(() => (window as unknown as { sup: Art }).sup.hang.yaw), before = await yaw(), still = await figure(1);
+  let [x, y] = await spot(1);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 50, y, { steps: 5 }); await page.mouse.up();
+  expect(Math.abs((await yaw()) - before)).toBeGreaterThan(0.02);
+  expect(await figure(1)).toEqual(still);
+  // Подержали: только пластина, и она под пальцем.
+  [x, y] = await spot(1);
+  const turned = await yaw();
+  await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(650);
+  await page.mouse.move(x + 70, y - 90, { steps: 8 }); await page.waitForTimeout(900);
+  const at = await figure(1);
+  expect(at.tx).toBeGreaterThan(still.tx + 0.03);
+  expect(at.ty).toBeLessThan(still.ty - 0.03);
+  expect(await yaw()).toBe(turned);
+  await page.mouse.up();
+  await until(page, '!a.hang.editing && a.save.edits === 1');
+  // Два касания: другая форма на том же месте.
+  await page.waitForTimeout(1200);
+  [x, y] = await spot(2);
+  const was = await figure(2);
+  await page.mouse.dblclick(x, y, { delay: 40 });
+  await until(page, '!a.hang.editing && a.save.edits === 2');
+  const now = await figure(2);
+  expect(now.form).not.toBe(was.form);
+  expect([now.tx, now.ty]).toEqual([was.tx, was.ty]);
+  expect(errors).toEqual([]);
+});
+
 test('создание: арт сохраняется из мира и с листа, видео со звуком и картинка', async ({ page }) => {
   test.setTimeout(150_000);
   const errors = await hung(page);

@@ -6,6 +6,8 @@ export class Save {
   made = { space: null, sheet: null };
   /** Что собирается сейчас и на сколько готово. */
   busy = null;
+  /** Правок арта: готовое до правки больше не подходит. */
+  edits = 0;
   /** Сколько собирался последний, секунды. */
   spent = 0;
   open = false;
@@ -24,7 +26,7 @@ export class Save {
   update(hangs, flat) {
     if (!hangs) this.open = false;
     else if (this.#due) { this.open = true; this.#due = false; }
-    const mode = flat ? 'sheet' : 'space', fits = (m) => m && this.made[m]?.guests === !!this.guests?.on, ready = fits(this.#fresh) ? this.#fresh : fits(mode) ? mode : null;
+    const mode = flat ? 'sheet' : 'space', fits = (m) => m && this.made[m]?.guests === !!this.guests?.on, ready = fits(this.#fresh) ? this.#fresh : fits(mode) && this.made[mode].edits === this.edits ? mode : null;
     const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : `${ready ? `ready ${ready}` : `ask ${mode}`} ${this.guests?.on ?? ''}`;
     if (show !== this.#shown) this.#draw(show, mode, ready);
     if (show === 'busy') this.#bar.style.setProperty('--k', String(this.busy.k));
@@ -70,13 +72,13 @@ export class Save {
 
   async #start(mode) {
     if (this.busy) return;
-    const job = ++this.#job, dead = () => job !== this.#job, busy = (this.busy = { mode, k: 0 }), from = performance.now();
+    const job = ++this.#job, dead = () => job !== this.#job, busy = (this.busy = { mode, k: 0 }), from = performance.now(), { edits } = this;
     try {
       const parts = this.take(mode === 'sheet'), [{ build }, { snapshot }, place] = await Promise.all([import('./build.js'), import('./reel.js'), parts.shot.place]);
       if (dead()) return;
       const made = await build({ ...parts, shot: snapshot({ ...parts.shot, place }), step: (k) => { busy.k = k; }, dead });
       if (dead()) return;
-      this.made[mode] = { ...made, guests: !!parts.shot.guests }; this.#fresh = mode; this.#due = true;
+      this.made[mode] = { ...made, guests: !!parts.shot.guests, edits }; this.#fresh = mode; this.#due = true;
       this.spent = (performance.now() - from) / 1000;
     } catch (e) {
       console.warn('Не сохранилось:', e);

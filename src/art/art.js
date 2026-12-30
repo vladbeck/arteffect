@@ -15,7 +15,7 @@ import { Spirits } from './spirits/spirits.js';
 import { Haptics, Touch } from './touch.js';
 import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], CLOSE = [34, 42], READ = 1000, LENS = Math.tan(Math.PI / 6);
+const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], CLOSE = [34, 42], READ = 1000, DOUBLE = 320, HOLD = 450, LENS = Math.tan(Math.PI / 6);
 /** Зерно камеры: как в конце вступления. В пространстве сильнее, вместе с пластинами. */
 const GRAIN = 0.035, SPACE_GRAIN = 0.075;
 /** Воздух, в котором ничего не происходит. */
@@ -339,18 +339,23 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     } else if (state === 'space') {
       for (const { id, vel } of sound.heard()) hang.sing(id, vel);
       hang.step(dt, beatNow(), facing());
-      spirits?.step(dt, { hang, lens: lens(), busy: save.open || !!save.busy, fps });
+      spirits?.step(dt, { hang, lens: lens(), busy: save.open || !!save.busy || !!edit, fps });
       if (hang.stage === 'hang') {
         // Та же ладонь, что собирала картину: арт складывается в чёрный квадрат.
         // На листе ладонь не считается: телефон могли положить на стол.
-        palm = shut && !finger && !hang.lay ? palm + dt : 0;
+        palm = shut && !finger && !edit && !hang.lay ? palm + dt : 0;
         if (hang.shutter(pushes(), palm > 0, dt)) { rest = 0; save.clear(); learn('close', true); haptics.buzz([20, 60, 20]); thump(); }
       } else if (hang.stage === 'shut') {
         rest = shut ? 0 : rest + dt;
         if (rest >= REST) { hang.leave(); sound.leave(); }
       } else if (hang.stage === 'away' && hang.flown >= 1) return next();
       pace(dt);
-      if (finger?.id != null && hang.stage === 'hang') { const l = lens(), at = hang.find(finger.x, finger.y, l, finger.id); if (at) hang.body.hold(at.id, at.x, at.y); }
+      // Подержал: пластина снялась с места, её можно тянуть.
+      if (finger?.id != null && !finger.moved && !finger.held && !edit && performance.now() - finger.at > HOLD && hang.stage === 'hang' && !hang.fold && hang.hung > 1.5) {
+        finger.held = true; hang.body.sing(finger.id, 1); haptics.buzz(18);
+      }
+      mend(dt);
+      if (finger?.id != null && !edit && hang.stage === 'hang') { const l = lens(), at = hang.find(finger.x, finger.y, l, finger.id); if (at) hang.body.hold(at.id, at.x, at.y); }
     }
   }
 
@@ -380,7 +385,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     const l = lens();
     hang = new Hang(picture.plates(), l, picture.side * l.u, facing());
     hang.onLand = (p, last) => { sound.metal.strike(picture.voice(picture.figures[p.id]), last ? 0.9 : 0.55); haptics.buzz(last ? 25 : 8); };
-    finger = null; placing = false; palm = 0;
+    finger = edit = lastTap = null; placing = false; palm = 0;
     state = 'space';
   }
   /** Раскрытие по долям музыки: сначала не меньше полудоли тишины. */
@@ -390,12 +395,52 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     haptics.buzz(20);
   }
 
+  // ---------- Правка висящего арта, проба ----------
+
+  /** Что правят: { f, plate, move, grab: за какое место взяли, at: где палец, began, done }. */
+  let edit = null, lastTap = null;
+  function change(id, move) {
+    if (edit || !hang.edit()) return false;
+    const f = picture.figures[id];
+    f.held = false; f.bump = f.vbump = f.turn = f.vturn = f.breath = 0; f.x = f.tx; f.y = f.ty; f.a = f.ta;
+    edit = { f, plate: hang.body.plates.find((p) => p.id === id), move, grab: null, at: null, began: false, done: false };
+    if (move) { const [x, y] = hang.point(id, finger.x0, finger.y0, lens()); edit.grab = [x - f.tx, y - f.ty]; }
+    spirits?.scare(edit.plate);
+    return true;
+  }
+  /** Каждый кадр. Сначала пластины расходятся по слоям и прячутся жители, потом меняется контур, потом всё садится. */
+  function mend(dt) {
+    if (!edit) return;
+    const { f, plate, move } = edit, id = plate.id;
+    if (hang.stage !== 'hang') { edit = null; hang.editing = false; return; }
+    if (finger?.edits) edit.at = [finger.x, finger.y];
+    if (!hang.loosened || (spirits && !spirits.clear(plate))) return;
+    if (!edit.began) {
+      edit.began = true;
+      if (!move) { f.next(); hang.ring(...plate.c, 0.012); haptics.buzz(18); sound.metal.strike(picture.voice(f)); }
+    }
+    if (move) {
+      const [x, y] = hang.point(id, ...edit.at, lens()), was = [f.tx, f.ty], k = 1 - Math.exp(-dt / 0.05);
+      f.tx += (clamp(x - edit.grab[0], -picture.half[0], picture.half[0]) - f.tx) * k; f.ty += (clamp(y - edit.grab[1], -picture.half[1], picture.half[1]) - f.ty) * k;
+      f.x = f.tx; f.y = f.ty;
+      sound.metal.bow(picture.voice(f));
+      // Палец подняли: доехала и встала.
+      edit.done = !finger?.edits && Math.hypot(f.tx - was[0], f.ty - was[1]) < 0.0015;
+    } else { f.step(dt); f.bump = f.turn = 0; edit.done = !f.morph; }
+    hang.body.mould(edit.done ? picture.plates().find((p) => p.id === id) : { id, form: f.family, rgb: f.color, a: f.ta + f.grainwise, poly: f.outline() });
+    spirits?.scare(plate, plate.poly);
+    if (!edit.done) return;
+    if (move) { sound.metal.release(id); sound.metal.strike(picture.voice(f), 0.8); hang.ring(...plate.c, 0.012); haptics.buzz(12); }
+    hang.body.restack(); hang.editing = false; edit = null;
+    save.edits++; spirits?.renew();
+  }
+
   // Палец в пространстве: выбрать место, нажать пластину и держать, потянуть весь объект.
   let finger = null, lifted = 0;
   stage.addEventListener('pointerdown', (e) => {
     if (!(state === 'space' || (yard && state === 'look')) || finger) return;
     const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = state === 'space' ? hang.find(x, y, lens()) : null;
-    finger = { pointer: e.pointerId, x, y, x0: x, y0: y, id: hit?.id ?? null, plate: !!hit, free: !hit && hang?.stage === 'hang', moved: false };
+    finger = { pointer: e.pointerId, x, y, x0: x, y0: y, id: hit?.id ?? null, plate: !!hit, free: !hit && hang?.stage === 'hang', moved: false, held: false, edits: false, at: performance.now() };
     if (!hit) return;
     hang.body.press(hit.id, hit.x, hit.y);
     spirits?.press(hit.id);
@@ -410,6 +455,12 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (state === 'space' && hang.stage === 'aim' && !finger.moved && hang.time > 0.6 && e.type === 'pointerup') release();
     // Касание мимо фигур: меню открылось или закрылось.
     if (state === 'space' && finger.free && hang.stage === 'hang' && !hang.fold && !finger.moved && e.type === 'pointerup') { save.tap(); learn('menu', true); }
+    // Два касания одной пластины подряд: следующая форма.
+    if (state === 'space' && finger.id !== null && !finger.moved && !finger.held && e.type === 'pointerup') {
+      const now = performance.now(), twice = lastTap?.id === finger.id && finger.at - lastTap.at < DOUBLE;
+      lastTap = twice ? null : { id: finger.id, at: now };
+      if (twice) change(finger.id, false);
+    }
     finger = null; lifted = performance.now();
   };
   addEventListener('pointerup', lift);
@@ -419,10 +470,11 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, { f } = lens();
     if (!finger.moved && Math.hypot(x - finger.x0, y - finger.y0) > 14) {
       finger.moved = true;
+      if (finger.held && change(finger.id, true)) finger.edits = true;
       if (finger.id !== null) { hang.body.release(finger.id); finger.id = null; spirits?.lift(); }
       finger.x = x; finger.y = y;
     }
-    if (finger.moved) {
+    if (finger.moved && !finger.edits) {
       const dx = (x - finger.x) / f, dy = (y - finger.y) / f;
       // На Mac мимо пластин мышь поворачивает взгляд.
       if (mac && (!finger.plate || hang?.lay)) steer(dx, dy); else if (hang?.stage === 'hang' && !hang.fold && !hang.lay) { hang.drag(dx, -dy); spirits?.drag(dx, -dy); }

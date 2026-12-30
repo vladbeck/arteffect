@@ -524,6 +524,26 @@ test('спириты в игре: на белом листе остаются', 
   expect(errors).toEqual([]);
 });
 
+test('спириты и правка: с пластины прячутся, остальные продолжают, места ищутся заново', () => {
+  const s = scene(12, 'mower');
+  s.until(() => s.visit && s.visit.pos > 40);
+  const him = s.visit, { body } = s.hang, other = body.plates.find((p: { id: number }) => p.id !== him.plate.id && p.id === 3)!;
+  s.spirits.scare(other);
+  expect(him.fled).toBe(false);
+  expect(s.hang.edit()).toBe(true);
+  s.spirits.scare(him.plate);
+  expect(him.fled).toBe(true);
+  for (let i = 0; i < 30; i++) { s.hang.shutter(0, false, 1 / 60); s.frame(undefined, true); }
+  expect(s.hang.loosened).toBe(true);
+  expect(s.spirits.clear(him.plate)).toBe(true);
+  // Полоса внизу уехала вверх, остальные не сдвинулись ни на точку.
+  const rest = body.plates.filter((p: { id: number }) => p.id !== 3).map((p: { poly: V[] }) => JSON.stringify(p.poly));
+  body.mould({ id: 3, form: 'line', poly: rect(0.2, 0.8, 0.5, 0.02, 10), rgb: [18, 17, 16], a: 0 });
+  body.restack(); s.hang.editing = false; s.spirits.renew();
+  expect(body.plates.filter((p: { id: number }) => p.id !== 3).map((p: { poly: V[] }) => JSON.stringify(p.poly))).toEqual(rest);
+  s.until(() => { s.hang.shutter(0, false, 1 / 60); return s.visit && s.visit !== him; }, 20);
+});
+
 test('спириты в ролике: все успевают, кадры точно повторяют репетицию, к складыванию никого', () => {
   // Как в ролике: арт виден целиком.
   const TACT = SIX * 16, whole = { ...lens, f: 400, u: (390 * 400) / 731 }, run = () => {

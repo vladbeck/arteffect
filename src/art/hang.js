@@ -33,6 +33,8 @@ export class Hang {
   fold = 0;
   /** 1: каждая пластина в своём отдельном слое, можно сходиться. */
   #loose = 0;
+  /** Игрок правит арт: пластины разведены по слоям и ждут. */
+  editing = false;
   /** Телефон почти лежит: 0 арт в мире, 1 та же картина на белом листе. */
   lay = 0;
   #laid = false;
@@ -83,15 +85,27 @@ export class Hang {
    * Сходятся только разойдясь по слоям, по местам встают только раскрывшись.
    */
   shutter(pull, closing, dt) {
-    if (closing) this.#loose = Math.min(1, this.#loose + dt / LOOSEN);
+    if (closing || this.editing) this.#loose = Math.min(1, this.#loose + dt / LOOSEN);
     if (closing && this.#loose >= 1) this.fold = Math.max(pull, this.fold - dt * 2.5);
     if (!closing) {
       this.fold = Math.max(0, this.fold - dt * 2.5);
-      if (!this.fold) this.#loose = Math.max(0, this.#loose - dt / AWAKE);
+      if (!this.fold && !this.editing) this.#loose = Math.max(0, this.#loose - dt / AWAKE);
     }
     for (const p of this.body.plates) p.fly = 1 - this.fold;
     if (this.fold >= 1) this.stage = 'shut';
     return this.fold >= 1;
+  }
+  /** Правка началась. false: арт ещё не успокоился. */
+  edit() {
+    if (this.stage !== 'hang' || this.fold || this.hung < 1.5) return false;
+    this.editing = true; this.body.loosen();
+    return true;
+  }
+  get loosened() { return this.#loose >= 1; }
+  /** Место под точкой экрана на пластине, как на картине: по нему она едет за пальцем. */
+  point(id, x, y, lens) {
+    const { o, d } = this.ray(x, y, lens), z = this.body.plates.find((q) => q.id === id).at, t = (z - o[2]) / d[2], k = (1 - z / this.body.far) / this.body.width, { center } = this.body;
+    return [center[0] + (o[0] + d[0] * t) / k, center[1] - (o[1] + d[1] * t) / k];
   }
   /** Ладонь убрали: квадрат улетает в точку. */
   leave() { this.stage = 'away'; this.#left = this.time; this.rings = []; }

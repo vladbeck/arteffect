@@ -126,7 +126,7 @@ async function begin(button: HTMLButtonElement, intro: boolean) {
   hud.onTick = () => sound.tick();
   /** Камера, датчики и звук уже включены, меняется только сцена. */
   const create = (dark: boolean) => {
-    const art = createArt({ hud, sound, eye, orientation, desktop, debug, hints: params.has('hints') });
+    const art = createArt({ hud, sound, eye, orientation, desktop, debug, hints: params.has('hints'), spirits: params.get('spirits') });
     game?.stop();
     document.getElementById('debug')?.remove();
     canvas.hidden = true;
@@ -179,7 +179,7 @@ function fromPhoto() {
       const sound = new Sound();
       const hud = new Hud();
       hud.onTick = () => sound.tick();
-      art = createArt({ hud, sound, orientation: new Orientation(), desktop, debug, hints: params.has('hints'), photo, pick });
+      art = createArt({ hud, sound, orientation: new Orientation(), desktop, debug, hints: params.has('hints'), spirits: params.get('spirits'), photo, pick });
       canvas.hidden = true;
     }
     art.start(photo);

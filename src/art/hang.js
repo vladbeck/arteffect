@@ -201,6 +201,13 @@ export class Hang {
     return [W / 2 - (f * c[0]) / c[2], H / 2 + (f * c[1]) / c[2]];
   }
 
+  /** Луч через точку экрана в осях объекта: o + d * метры. */
+  ray(x, y, lens) {
+    const b = this.view.body, size2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2, f = lens.f * this.zoom;
+    const local = (v) => [0, 4, 8].map((k) => (b[k] * v[0] + b[k + 1] * v[1] + b[k + 2] * v[2]) / size2);
+    return { o: local([-b[12], -b[13], -b[14]]), d: local([(x - lens.W / 2) / f, (lens.H / 2 - y) / f, -1]) };
+  }
+
   /** Пластина под пальцем: { id, x, y } в осях объекта, или null. only: искать место только на ней. */
   find(x, y, lens, only = null) {
     if (this.stage !== 'hang' || this.fold > 0) return null;
@@ -220,9 +227,7 @@ export class Hang {
     }
     if (!best) return null;
     // Луч через палец до плоскости пластины, в осях объекта.
-    const b = this.view.body, size2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2, f = lens.f * this.zoom, ray = [(x - lens.W / 2) / f, (lens.H / 2 - y) / f, -1];
-    const local = (v) => [0, 4, 8].map((k) => (b[k] * v[0] + b[k + 1] * v[1] + b[k + 2] * v[2]) / size2);
-    const o = local([-b[12], -b[13], -b[14]]), d = local(ray), t = (best.p.depth - o[2]) / d[2];
+    const { o, d } = this.ray(x, y, lens), t = (best.p.depth - o[2]) / d[2];
     return { id: best.p.id, x: o[0] + d[0] * t, y: o[1] + d[1] * t };
   }
 }

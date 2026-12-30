@@ -15,6 +15,8 @@ export interface ArtParts {
   debug: boolean;
   /** Подсказки жестов начать заново. */
   hints: boolean;
+  /** ?spirits: '0' без жителей арта, 'mower' косарь сразу и по кругу. */
+  spirits?: string | null;
   /** Фото вместо камеры (?photo). */
   photo?: ImageBitmap;
   /** Арт с фото закрыт: выбрать другое. */

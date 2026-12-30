@@ -102,6 +102,10 @@ export class Sound {
 
   get playing() { return this.#on; }
   timeOf(step) { return this.#anchor + step * SIX; }
+  /** Часы для спиритов: сейчас, слышимый шаг и когда звучит целый шаг, со свингом. */
+  get time() { return this.#time; }
+  get step() { return (this.#time - (this.ctx.outputLatency || 0) - this.#anchor) / SIX; }
+  when(step) { return this.timeOf(step) + (step % 2 ? (this.form?.swing ?? 0) * SIX : 0); }
 
   /** bar и form: для ролика, с середины пути того же арта. */
   start(bar = 0, form = makeForm(this.figures()), lead = 0.12) {

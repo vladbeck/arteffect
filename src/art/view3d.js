@@ -16,7 +16,7 @@ void main() {
   gl_Position = uProj * (uBody * vec4(aPos, 1.0));
 }`;
 /** Откуда свет: слева сверху, со стороны зрителя. */
-const SUN = [-0.28, 0.53, 0.8], DARK = 0.42;
+export const SUN = [-0.28, 0.53, 0.8], DARK = 0.42;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Шум, кисть и зерно из игры. */
@@ -51,6 +51,20 @@ void main() {
   float tooth = noise(p * vec2(1.1, 16.0)) * 0.6 + fbm(p * 2.6) * 0.8;
   vec3 c = vCol * mix(1.0, 0.9 + tooth * 0.13, own);
   c += grain(uTime, uPx) * mix(0.018, 0.09, own);
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+/** Спириты: та же краска. vMark.z меньше нуля: мягкая тень, её сила в цвете. */
+const SPIRIT_FRAG = `
+precision highp float;
+varying vec3 vCol; varying vec3 vMark;
+uniform float uTime; uniform float uPx;
+${NOISE}
+void main() {
+  if (vMark.z < 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, vCol.r); return; }
+  vec2 p = vMark.xy + vMark.z * vec2(17.0, 29.0);
+  float tooth = noise(p * vec2(1.1, 16.0)) * 0.6 + fbm(p * 2.6) * 0.8;
+  vec3 c = vCol * (0.9 + tooth * 0.13) + grain(uTime, uPx) * 0.09;
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
@@ -98,7 +112,7 @@ void main() {
 const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], PLAIN = { body: ONE, proj: ONE, turn: [1, 0, 0, 0, 1, 0, 0, 0, 1], lit: 0 };
 
 export class View3d {
-  #gl; #at = {}; #air = {}; #plates; #world; #buf; #data = new Float32Array(0); #lost = false;
+  #gl; #at = {}; #air = {}; #soul = {}; #spirits; #plates; #world; #buf; #data = new Float32Array(0); #lost = false;
   #eye = null; #image = null; #fresh = true; #calls = false;
 
   /** Бросает ошибку, если WebGL нет. */
@@ -129,6 +143,7 @@ export class View3d {
   #setup() {
     const g = this.#gl;
     [this.#plates, this.#at] = this.#program(VERT, FRAG, ['uBody', 'uProj', 'uTurn', 'uLit', 'uDark', 'uTime', 'uPx']);
+    [this.#spirits, this.#soul] = this.#program(VERT, SPIRIT_FRAG, ['uBody', 'uProj', 'uTurn', 'uLit', 'uDark', 'uTime', 'uPx']);
     [this.#world, this.#air] = this.#program(WORLD_VERT, WORLD_FRAG, ['uMap', 'uCrop', 'uRing', 'uWide', 'uPaper', 'uSpot', 'uShift', 'uAspect', 'uTime', 'uPx', 'uReach', 'uHaze', 'uWhite', 'uGrain', 'uHole']);
     this.#buf = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, this.#buf);
@@ -227,6 +242,19 @@ export class View3d {
       g.disable(g.BLEND); g.enable(g.DEPTH_TEST);
     });
     g.disable(g.STENCIL_TEST); g.depthMask(true); g.depthFunc(g.LESS);
+  }
+
+  /** Спириты поверх готовых пластин, с той же глубиной, одним вызовом. list: по 12 чисел на вершину, как у пластин. */
+  spirits(list, { body, proj, turn, lit }, { time, px }) {
+    if (this.#lost || !list.length) return;
+    const g = this.#gl, at = this.#soul;
+    g.useProgram(this.#spirits);
+    g.uniform1f(at.uTime, time); g.uniform1f(at.uPx, px); g.uniform1f(at.uLit, lit); g.uniform1f(at.uDark, 0);
+    g.uniformMatrix4fv(at.uBody, false, body); g.uniformMatrix4fv(at.uProj, false, proj); g.uniformMatrix3fv(at.uTurn, false, turn);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array(list), g.DYNAMIC_DRAW);
+    g.enable(g.BLEND); g.blendFuncSeparate(g.ONE, g.ONE_MINUS_SRC_ALPHA, g.ZERO, g.ONE);
+    g.drawArrays(g.TRIANGLES, 0, list.length / 12);
+    g.disable(g.BLEND);
   }
 
   #paintWorld({ crop, shift, paper, white, grain, hole = [9, 9], time, px, air }) {

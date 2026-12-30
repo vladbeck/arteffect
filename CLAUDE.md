@@ -41,7 +41,7 @@ Node лежит в `~/.local/bin`. Если его нет в PATH: `export PATH=
 - `src/vision.ts`: поиск цвета и закрытая камера. `src/audio.ts`: гул, эффекты, общий выход.
 - `src/music.ts`: такт, голоса, стадии. `src/score.ts`: ноты. `src/record.ts`: запись WAV в `music/` (делает `npm test`).
 - `src/world/`: камера на экране, объект, направления взгляда (`gaze.ts`), квадрат, плоскости из камеры (`planes.ts`). `src/prize.ts`: последняя страница. `src/enter.ts`: от квадрата на ней к созданию.
-- `src/art/`: создание артов. `art.js`: ход и подсказки. `compose.js`: картина из кадра. `picture.js`: картина на листе. `hang.js`, `space.js`, `view3d.js`: арт в мире. `score.js`, `sound.js`: музыка. `save/`: ролик и картинка: `reel.js` кадры, `music.js` звук, `build.js` файлы, `save.js` строки на экране.
+- `src/art/`: создание артов. `art.js`: ход и подсказки. `compose.js`: картина из кадра. `picture.js`: картина на листе. `hang.js`, `space.js`, `view3d.js`: арт в мире. `score.js`, `sound.js`: музыка. `spirits/`: жители арта: `edges.js` места на рёбрах, `cast.js` персонажи, `spirits.js` приход и ответы, `draw.js` рисование, `voice.js` звук. `save/`: ролик и картинка: `reel.js` кадры, `music.js` звук, `build.js` файлы, `save.js` строки на экране.
 - `src/input/`: камера, датчики, тестовый двор. `touch.ts`: касания и удержание. `phone.ts` в корне: локальный HTTPS.
 - `src/haptics.ts`: вибрация и её выключатель. `src/metal.ts`: звуки касаний.
 

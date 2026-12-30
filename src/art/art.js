@@ -15,7 +15,7 @@ import { Spirits } from './spirits/spirits.js';
 import { Haptics, Touch } from './touch.js';
 import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], CLOSE = [34, 42], READ = 1000, DOUBLE = 320, HOLD = 450, LENS = Math.tan(Math.PI / 6);
+const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], EDIT = [23, 31], CLOSE = [34, 42], READ = 1000, DOUBLE = 320, HOLD = 450, LENS = Math.tan(Math.PI / 6);
 /** Зерно камеры: как в конце вступления. В пространстве сильнее, вместе с пластинами. */
 const GRAIN = 0.035, SPACE_GRAIN = 0.075;
 /** Воздух, в котором ничего не происходит. */
@@ -66,8 +66,9 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (learned.has(k) || !asked) return;
     learned.add(k);
     hintAt = performance.now() + 700;
-    try { localStorage.setItem(KEY, JSON.stringify([...learned])); } catch { /* не страшно */ }
+    keep();
   }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify([...learned])); } catch { /* не страшно */ } }
   let hintAt = 0;
   /** Наклон продолжается сам, пока телефон не вернули: его строку должны ещё успеть прочитать. */
   const learnTilt = (k) => learn(k, told === say[k] && performance.now() - toldAt > READ);
@@ -85,13 +86,25 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     if (text) hud.log(text, 0, alone ? 1 : 2, whole); else hud.hush();
   }
   let failure = '', placing = false;
+  /** О какой правке говорим в этом арте. Одна за арт, о другой в следующем: очередь помнится и после перезагрузки. */
+  let lesson = { hang: null, k: null };
+  function teach() {
+    if (hang.lay || hang.fold || hang.seen < EDIT[0] || hang.seen >= EDIT[1] || save.open || save.busy || edit) return '';
+    if (lesson.hang !== hang) {
+      const pair = learned.has('shift next') ? ['shift', 'reshape'] : ['reshape', 'shift'], k = pair.find((v) => !learned.has(v)) ?? null;
+      lesson = { hang, k };
+      if (k) { if (k === 'reshape') learned.add('shift next'); else learned.delete('shift next'); keep(); }
+    }
+    return lesson.k && !learned.has(lesson.k) ? say[lesson.k] : '';
+  }
   function hint() {
     if (state === 'look') return tell(since < 0 ? '' : failure || (eye.still ? '' : glass.through && glass.asked === Infinity ? say.through : say.look));
     if (state === 'done') return tell(say.done, true);
     if (state === 'space') {
       if (hang.stage === 'shut') return tell(say.back, true);
       if (hang.stage === 'hang' && !learned.has('menu') && !hang.fold && hang.hung >= MENU[0] && hang.hung < MENU[1]) return tell(say.menu, true);
-      if (hang.stage === 'hang') return tell(!learned.has('close') && !hang.fold && !hang.lay && hang.seen >= CLOSE[0] && hang.seen < CLOSE[1] ? say.close : '', true);
+      if (hang.stage === 'hang' && hang.seen < CLOSE[0]) return tell(teach(), true);
+      if (hang.stage === 'hang') return tell(!learned.has('close') && !hang.fold && !hang.lay && hang.seen < CLOSE[1] ? say.close : '', true);
       if (hang.stage !== 'aim' || hang.time < 0.8) return tell('');
       if (hang.lost) return tell(say.lost, true);
       tell(say.place, true, placing);
@@ -407,6 +420,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     edit = { f, plate: hang.body.plates.find((p) => p.id === id), move, grab: null, at: null, began: false, done: false };
     if (move) { const [x, y] = hang.point(id, finger.x0, finger.y0, lens()); edit.grab = [x - f.tx, y - f.ty]; }
     spirits?.scare(edit.plate);
+    learn(move ? 'shift' : 'reshape', true);
     return true;
   }
   /** Каждый кадр. Сначала пластины расходятся по слоям и прячутся жители, потом меняется контур, потом всё садится. */

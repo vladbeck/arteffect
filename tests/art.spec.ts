@@ -62,7 +62,13 @@ test('создание: картина, ладонь, место, возврат
   await until(page, "a.hang.stage === 'hang' && a.hang.fold === 0");
   expect(await art(page, (a) => a.sound.playing)).toBe(true);
 
-  await expect(journal).toHaveText('Клавиша C закроет её.', { timeout: 40_000 });
+  // Одна подсказка о правке, потом о ладони. Пока открыто меню, о правке молчит.
+  await expect(journal).toHaveText('Два нажатия на фигуру: другая форма.', { timeout: 40_000 });
+  await page.evaluate(() => { (window as any).sup.save.open = true; });
+  await expect(journal).toHaveText('');
+  await page.evaluate(() => { (window as any).sup.save.open = false; });
+  await expect(journal).toHaveText('Два нажатия на фигуру: другая форма.');
+  await expect(journal).toHaveText('Новая картина? Держите клавишу C.', { timeout: 20_000 });
   await page.keyboard.down('c');
   await until(page, "a.hang.stage === 'shut'");
   await expect(journal).toHaveText('Отпустите клавишу.');
@@ -460,7 +466,29 @@ test('создание: висящий арт можно править, пла�
   await until(page, '!a.hang.editing && a.save.edits === 2');
   const now = await figure(2);
   expect(now.form).not.toBe(was.form);
+  // Сделал без просьбы: подсказывать больше нечего.
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('arteffect-hints') ?? '[]'))).toEqual(expect.arrayContaining(['shift', 'reshape']));
   expect([now.tx, now.ty]).toEqual([was.tx, was.ty]);
+  expect(errors).toEqual([]);
+});
+
+test('создание: подсказки о правке чередуются и уходят, когда жест сделан', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const errors = await hung(page), journal = page.locator('#journal');
+  const at = (s: number) => page.evaluate((s) => { (window as any).sup.hang.seen = s; }, s);
+  await until(page, 'a.hang.hung > 2');
+  await page.evaluate(() => (window as any).sup.learned.add('menu').add('shift next'));
+  await at(23);
+  // Очередь сдвига. Строка помещается на узком экране.
+  await expect(journal).toHaveText('Подержите фигуру и тяните.');
+  expect(await page.evaluate(() => localStorage.getItem('arteffect-hints'))).not.toContain('shift next');
+  await page.evaluate(() => { const { learned } = (window as any).sup; learned.add('shift'); });
+  await expect(journal).toHaveText('');
+  // В этом арте о другом жесте уже не говорим.
+  await at(24); await page.waitForTimeout(500);
+  await expect(journal).toHaveText('');
+  await at(34);
+  await expect(journal).toHaveText('Новая картина? Держите клавишу C.');
   expect(errors).toEqual([]);
 });
 

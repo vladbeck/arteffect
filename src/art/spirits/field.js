@@ -4,8 +4,11 @@ import { inside } from './edges.js';
 const BAR = 16, TURN = 4, LONG = 8 * BAR, LANE = 0.075, SEEN = 0.55, LEAST = 0.16, GRID = 20;
 /** Ширины арта за такт: обычно и не быстрее. */
 const PACE = 0.3, FAST = 0.42;
-/** Насколько машина уходит за край: носом при въезде и плугом при выезде, в своих длинах. */
-const NOSE = 0.55, TAIL = 0.96;
+/** Насколько машина уходит за край, в своих длинах: носом при въезде, хвостом при выезде. wide: длина к ширине полосы. */
+const SIZE = { tractor: { nose: 0.55, tail: 0.96, wide: 1.07 }, seeder: { nose: 0.55, tail: 0.78, wide: 1.07 }, harvester: { nose: 0.66, tail: 0.56, wide: 1 } };
+/** Где у машины ложатся и собираются бугорки: вдоль неё и поперёк, пять окошек сеялки. */
+export const SOW = -0.64, REAP = 0.5;
+const ROWS = [-0.34, -0.17, 0, 0.17, 0.34], EDGE = 0.009;
 const mix = (a, b, t) => a + (b - a) * t;
 
 /** Подходящие пластины, лучшая первой. u вдоль полос, w поперёк. */
@@ -46,10 +49,11 @@ function reach(flat, a, b) {
 }
 
 /** Полосы по порядку: { a, b: поперёк, from, to: вдоль, dir, at: когда въезжает, run: сколько едет }. */
-export function plough(field, dice) {
+export function plough(field, dice, kind = 'tractor') {
+  const { nose: NOSE, tail: TAIL, wide: fit } = SIZE[kind];
   const n = Math.max(2, Math.round((field.w1 - field.w0) / LANE)), wide = (field.w1 - field.w0) / n;
   // Плуг чуть уже полосы.
-  const unit = Math.min(0.088, wide * 1.07), rows = [];
+  const unit = Math.min(0.088, wide * fit), rows = [];
   for (let i = 0; i < n; i++) {
     const a = field.w0 + i * wide, b = a + wide, [l, r] = reach(field.flat, a, b);
     rows.push({ a, b, l, r, seen: field.dots.filter((d) => d[2] >= a && d[2] < b).length });
@@ -75,7 +79,7 @@ export function plough(field, dice) {
     at += long; dir = -dir;
     return lane;
   });
-  return { field, lanes, unit, wide, end: at - TURN, all: n };
+  return { kind, field, lanes, unit, wide, end: at - TURN, all: n };
 }
 
 /** Где машина: u, w, куда едет (угол в осях полос), номер полосы. */
@@ -86,4 +90,24 @@ export function where({ lanes }, pos) {
   // Разворот за краем, в сторону следующей полосы.
   const k = (t - v.run) / TURN, far = (next.a + next.b) / 2;
   return { i, u: mix(v.to, next.from, k), w: mix(mid, far, (1 - Math.cos(Math.PI * k)) / 2), turn: way + Math.PI * k * Math.sign(far - mid) * v.dir };
+}
+
+/**
+ * Бугорки: { t: шаг, x, y, k: ступень ноты }. Там, где машина окажется в миг щелчка: сеялка их кладёт, комбайн собирает.
+ * beat(t): место щелчка в петле или -1. Ряд зависит от него, поэтому узор повторяется вместе с петлёй.
+ */
+export function seeds(work, beat, dice) {
+  const { field, lanes, unit, kind } = work, off = kind === 'seeder' ? SOW : REAP, luck = Array.from({ length: 32 }, () => Math.floor(dice() * ROWS.length)), out = [];
+  const low = Math.min(...lanes.map((v) => v.a)), high = Math.max(...lanes.map((v) => v.b)), up = field.c < 0 ? -1 : 1;
+  lanes.forEach((v) => {
+    for (let t = Math.ceil(v.at); t <= v.at + v.run; t++) {
+      const g = beat(t);
+      if (g < 0) continue;
+      const u = mix(v.from, v.to, (t - v.at) / v.run) + v.dir * off * unit, w = (v.a + v.b) / 2 + ROWS[luck[g % 32]] * unit, [x, y] = field.at(u, w);
+      if (!inside(field.plate.poly, x, y, EDGE)) continue;
+      const h = (w - low) / (high - low);
+      out.push({ t, x, y, w, k: Math.round((up > 0 ? h : 1 - h) * 6) });
+    }
+  });
+  return out;
 }

@@ -1,10 +1,12 @@
 // Техника на поле: когда приезжает, как отвечает игроку, когда сходит след. Рисует tractor.js, путь считает field.js.
 import { DEPTH } from '../space.js';
-import { SIX } from '../score.js';
-import { fields, plough, where } from './field.js';
-import { ROOF, drawTractor, paint } from './tractor.js';
+import { SIX, clicks } from '../score.js';
+import { fields, plough, seeds, where } from './field.js';
+import { ROOF, drawMachine, paint } from './machines.js';
 
 const BAR = 16, FADE = 2 * BAR, AHEAD = 0.2, FLEE = 0.3, HOLD = 0.3, REST = 2 * BAR;
+export const MACHINES = ['tractor', 'seeder', 'harvester'];
+const NAMES = { tractor: 'трактор', seeder: 'сеялка', harvester: 'комбайн' }, LATE = new Set(['развитие', 'возврат']);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Farm {
@@ -13,11 +15,12 @@ export class Farm {
   why = '';
   /** Не раньше этого шага. */
   rest = 0;
-  #round = null; #list = null; #hang = null;
+  #round = null; #times = 0; #list = null; #hang = null; #last = null; #bag = []; #kind = null;
 
-  constructor(sound, voice) { this.sound = sound; this.voice = voice; }
+  /** kinds: кто приезжает. inTurn: по порядку, иначе вразнобой. */
+  constructor(sound, voice, kinds = MACHINES, inTurn = false) { this.sound = sound; this.voice = voice; this.kinds = kinds; this.inTurn = inTurn; }
 
-  begin(hang) { this.drop(); this.#hang = hang; this.#list = null; this.#round = null; this.rest = 0; }
+  begin(hang) { this.drop(); this.#hang = hang; this.#list = null; this.#round = null; this.#last = null; this.wait = null; this.rest = 0; }
   drop() { if (this.run) this.run.plate.roof = 0; this.run = null; }
   /** Арт изменился: поле искать заново. */
   renew() { this.#list = null; }
@@ -27,21 +30,38 @@ export class Farm {
   get busy() { return !!this.run && !this.run.fled && this.run.pos < this.run.work.end; }
   get fields() { return (this.#list ??= fields(this.#hang.body)); }
 
+  /** Следующая машина: никто не повторяется, пока не побывали все. */
+  #next(dice) {
+    if (!this.#bag.length) {
+      this.#bag = [...this.kinds];
+      if (!this.inTurn) { for (let i = this.#bag.length - 1; i > 0; i--) { const k = Math.floor(dice() * (i + 1)); [this.#bag[i], this.#bag[k]] = [this.#bag[k], this.#bag[i]]; } if (this.#bag.length > 1 && this.#bag[0] === this.#kind) this.#bag.push(this.#bag.shift()); }
+    }
+    return this.#bag[0];
+  }
+
   /** Пора ли. round: круг музыки, free(plate): на рёбрах никого, seen(x, y, plate): точка на экране. */
-  call(now, round, { free, seen, dice }) {
-    if (this.run || now < this.rest || (round !== null && round === this.#round)) return false;
-    if (!this.fields.length) { this.why = 'поля нет'; return false; }
-    const field = this.fields.find((f) => f.dots.filter(([x, y]) => seen(x, y, f.plate)).length * 2 >= f.dots.length);
-    if (!field) { this.why = 'поле не в кадре'; return false; }
-    // Место занято: ждёт, новые на эту пластину уже не встают.
-    this.wait = field.plate;
-    if (!free(field.plate)) { this.why = 'ждёт, пока уйдут с поля'; return false; }
-    const work = plough(field, dice);
+  call(now, round, part, { free, seen, dice }) {
     this.wait = null;
+    if (this.run || now < this.rest) return false;
+    // Две за круг: вторая ближе к концу.
+    if (round !== null && round === this.#round && (this.#times > 1 || !LATE.has(part))) return false;
+    if (!this.fields.length) { this.why = 'поля нет'; return false; }
+    const here = this.fields.filter((f) => f.dots.filter(([x, y]) => seen(x, y, f.plate)).length * 2 >= f.dots.length), open = here.filter((f) => free(f.plate));
+    if (!here.length) { this.why = 'поле не в кадре'; return false; }
+    // Все места заняты: ждёт лучшего, новые на эту пластину уже не встают.
+    if (!open.length) { this.wait = here[0].plate; this.why = 'ждёт, пока уйдут с поля'; return false; }
+    const other = open.filter((f) => f.plate !== this.#last), list = other.length ? other : open, field = this.#last ? list[Math.floor(dice() * list.length)] : list[0], kind = this.#next(dice), work = plough(field, dice, kind);
     if (!work) return false;
-    this.#round = round; this.why = '';
-    this.run = { work, plate: field.plate, colors: paint(field.plate), start: (Math.floor(now / BAR) + 1) * BAR, offset: 0, pos: -1, held: 0, down: false, stop: null, go: null, beat: null, lane: 0, kick: 0, flee: 0, fled: false };
+    const lead = kind === 'tractor' ? 0 : BAR, start = (Math.floor(now / BAR) + 1) * BAR + lead;
+    if (lead) work.dots = seeds(work, this.#beat(start), dice);
+    this.#times = round === this.#round ? this.#times + 1 : 1; this.#round = round; this.#last = field.plate; this.#kind = kind; this.#bag.shift(); this.why = '';
+    this.run = { kind, work, lead, plate: field.plate, colors: paint(field.plate, kind), start, offset: 0, pos: -lead - 1, held: 0, down: false, stop: null, go: null, beat: null, lane: 0, dot: 0, kick: 0, flee: 0, fled: false };
     return true;
+  }
+  /** Щелчки сетки этой картины: место в петле или -1. */
+  #beat(start) {
+    const { form, now } = this.sound, own = form?.length ? form : { seed: form?.seed ?? 1, length: { rhythm: 12 } }, bars = new Map();
+    return (t) => { const s = start + t, bar = Math.floor(s / BAR); if (!bars.has(bar)) bars.set(bar, clicks(own, now?.heavy ?? 0.5, bar)); return bars.get(bar).find((c) => c.step === s - bar * BAR)?.g ?? -1; };
   }
   /** Пластина, которую держат для машины. */
   wait = null;
@@ -69,7 +89,7 @@ export class Farm {
     // Верхние пластины не опускаются ниже крыши. Заранее и плавно.
     v.plate.roof = ROOF * clamp(Math.min((raw + 12) / 12, v.pos < v.work.end ? 1 : 1 - (v.pos - v.work.end) / 8), 0, 1);
     this.#sing(v, now);
-    if (v.pos >= v.work.end + FADE) { this.drop(); this.rest = now + REST; }
+    if (v.pos >= v.work.end + (v.kind === 'harvester' ? 8 : FADE)) { this.drop(); this.rest = now + REST; }
   }
 
   #sing(v, now) {
@@ -79,7 +99,10 @@ export class Farm {
       const beat = Math.ceil(now / 2 - 1e-6) * 2;
       if (beat !== v.beat && beat >= v.start && beat <= soon) { v.beat = beat; this.#play('motor', beat, v.stop !== null ? 1 : 0); }
     }
-    const next = v.work.lanes[v.lane + 1];
+    // Бугорки: сеялка щёлкает, комбайн играет.
+    const { dots } = v.work;
+    while (dots && v.stop === null && v.pos >= -v.lead && dots[v.dot] && dots[v.dot].t - v.pos <= AHEAD / SIX) { const d = dots[v.dot++]; this.#play(v.kind === 'seeder' ? 'seed' : 'grain', v.start + v.offset + d.t, d.k); }
+    const next = v.kind === 'tractor' ? v.work.lanes[v.lane + 1] : null;
     if (next && v.stop === null && next.at - 4 - v.pos <= AHEAD / SIX) { v.lane++; this.#play('turn', v.start + v.offset + next.at - 4, Math.min(v.lane, 6)); }
   }
   #play(kind, at, k) { const t = this.sound.when(at); if (t - this.sound.time > 0.005) this.voice.play(kind, t, k); }
@@ -90,7 +113,7 @@ export class Farm {
     const v = this.run;
     this.wait = null;
     if (!v || v.fled) return;
-    if (v.pos < 0) this.drop(); else v.fled = true;
+    if (v.pos < -v.lead) this.drop(); else v.fled = true;
   }
   /** Правят пластину. Под остальными машине хватает места, пока слои не слишком тонкие. */
   scare(plate) { const v = this.run; if (v && (plate === v.plate || plate.layer > v.plate.layer || DEPTH / this.#hang.body.plates.length < 0.04)) this.flee(); }
@@ -98,15 +121,15 @@ export class Farm {
 
   draw(out, turn) {
     const v = this.run;
-    this.shown = null; out.field = v && v.pos >= 0 ? v.plate : null;
-    if (!v || v.pos < 0) return;
+    this.shown = null; out.field = v && v.pos >= -v.lead ? v.plate : null;
+    if (!v || v.pos < -v.lead) return;
     const eighth = (((this.sound.step % 2) + 2) % 2) * SIX, left = 1 - v.flee, trace = left * clamp(1 - (v.pos - v.work.end) / FADE, 0, 1);
-    this.shown = drawTractor(out, { work: v.work, pos: v.pos, hop: Math.min(1, Math.exp(-eighth / 0.05) * (v.stop === null ? 1 : 0.5) + v.kick), show: left, trace, colors: v.colors, turn });
+    this.shown = drawMachine(out, { work: v.work, pos: v.pos, hop: Math.min(1, Math.exp(-eighth / 0.05) * (v.stop === null ? 1 : 0.5) + v.kick), show: left, trace, colors: v.colors, turn });
   }
 
   get note() {
     const v = this.run;
-    if (!v) return `трактор: ${this.why || 'ждёт своей части'}`;
-    return `трактор ${(v.pos / BAR).toFixed(1)} из ${(v.work.end / BAR).toFixed(1)}, полос ${v.work.lanes.length} из ${v.work.all}${v.stop !== null ? ', стоит' : ''}${v.fled ? ', уходит' : v.pos >= v.work.end ? ', след сходит' : `, полоса ${where(v.work, Math.max(0, v.pos)).i + 1}`}`;
+    if (!v) return `техника: ${this.why || 'ждёт своей части'}`;
+    return `${NAMES[v.kind]} ${(v.pos / BAR).toFixed(1)} из ${(v.work.end / BAR).toFixed(1)}, полос ${v.work.lanes.length} из ${v.work.all}${v.stop !== null ? ', стоит' : ''}${v.fled ? ', уходит' : v.pos >= v.work.end ? ', след сходит' : `, полоса ${where(v.work, Math.max(0, v.pos)).i + 1}`}`;
   }
 }

@@ -97,6 +97,13 @@ export function ownNote(form, figures, id) {
   return { ...n, len: Math.min(len, 6), hz: p ? p * rootOf(c) : 0 };
 }
 
+/** Щелчки тихой сетки в такте bar: k ударов, разложенных поровну по петле. Петля не равна такту, поэтому узор плывёт. g: место в петле. */
+export function clicks(form, heavy, bar) {
+  const loop = form.length.rhythm === 16 ? 12 : form.length.rhythm, k = Math.round(mix(0.42, 0.26, heavy) * loop), turn = Math.floor(dice(form.seed, Math.floor(bar / 8), 7) * loop), out = [];
+  for (let step = 0; step < BAR; step++) { const g = (bar * BAR + step + turn) % loop; if ((g * k) % loop < k) out.push({ step, g, first: !g }); }
+  return out;
+}
+
 /** Такт номер bar. hot: фигуры, которых недавно касались. */
 export function makeBar(form, figures, bar, hot = new Set()) {
   const c = character(figures), way = journey(form, bar), { e, round, part } = way, root = rootOf(c), set = setOf(c);
@@ -149,13 +156,8 @@ export function makeBar(form, figures, bar, hot = new Set()) {
   for (let s = 0; s < BAR; s += every) pulse.push({ step: s, vel: mix(0.42, 1, smooth(e * 1.4)) * (s % 8 ? 0.86 : 1) });
   // Между ударами: тихая сетка, которую задаёт картина. Россыпь дробит чаще, тяжёлая масса реже.
   const ticks = [], hit = (step, drum, vel) => { if (vel > 0.02) ticks.push({ step, drum, vel }); };
-  const phrase = Math.floor(bar / 8), wake = (at) => smooth((e - at) / 0.25), quiet = mix(1, 0.7, heavy);
-  // Щелчки: k ударов, разложенных поровну по петле. Петля не равна такту, поэтому узор плывёт.
-  const loop = form.length.rhythm === 16 ? 12 : form.length.rhythm, k = Math.round(mix(0.42, 0.26, heavy) * loop), turn = Math.floor(dice(form.seed, phrase, 7) * loop);
-  for (let s = 0; s < BAR; s++) {
-    const g = (from + s + turn) % loop;
-    if ((g * k) % loop < k) hit(s, 'tick', 0.3 * wake(0.14) * quiet * (g ? 0.7 : 1));
-  }
+  const wake = (at) => smooth((e - at) / 0.25), quiet = mix(1, 0.7, heavy);
+  for (const { step, first } of clicks(form, heavy, bar)) hit(step, 'tick', 0.3 * wake(0.14) * quiet * (first ? 1 : 0.7));
   // Тарелочка между долями, с роста. Шестнадцатые шёпотом, только у вершины.
   for (let s = 2; s < BAR; s += heavy > 0.72 ? 8 : 4) hit(s, 'hat', 0.42 * wake(0.3) * quiet);
   if (heavy < 0.72) for (let s = 1; s < BAR; s += 2) hit(s, 'hat', 0.16 * wake(0.55) * (0.6 + 0.4 * dice(form.seed, s, 8)));

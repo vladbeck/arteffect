@@ -421,7 +421,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -431,7 +431,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -591,6 +591,48 @@ test('трактор: ладонь, меню жителей и правка по
     for (let i = 0; i < 20; i++) s.frame();
     expect(farm.run, act).toBeNull(); expect(s.frame(), act).toHaveLength(0); expect(plate.roof).toBe(0);
   }
+});
+
+test('сеялка и комбайн: поле поднимается перед машиной, посеянный ритм возвращается нотами', () => {
+  const ways: Record<string, string> = {};
+  for (const kind of ['seeder', 'harvester']) {
+    const s = scene(3, kind), { farm } = s.spirits;
+    s.until(() => farm.run);
+    const { run } = farm, { work } = run, dots = work.dots as { t: number; x: number; y: number; k: number }[];
+    s.until(() => run.pos >= -15);
+    s.until(() => run.pos >= -2);
+    // Поле готово, машины ещё нет.
+    expect(s.spirits.build().length).toBeGreaterThan(0); expect(farm.shown).toBeNull();
+    expect(dots.length).toBeGreaterThan(work.lanes.length * 3);
+    for (const d of dots) { expect(Number.isInteger(d.t)).toBe(true); expect(inside(run.plate.poly, d.x, d.y)).toBe(true); }
+    s.until(() => run.pos > 4); expect(farm.shown).not.toBeNull();
+    s.until(() => run.pos >= work.end, 40);
+    const own = s.heard.filter((h) => h.kind === (kind === 'seeder' ? 'seed' : 'grain'));
+    expect(own.map((h) => Math.round(h.t / SIX - run.start))).toEqual(dots.map((d) => d.t));
+    // Сеялка оставляет след, за комбайном гладко.
+    expect(s.frame().length > 0).toBe(kind === 'seeder');
+    if (kind === 'harvester') expect(new Set(own.map((h) => h.k)).size).toBeGreaterThan(3);
+    s.until(() => farm.run !== run, 6);
+    ways[kind] = dots.slice(1).map((d, i) => d.t - dots[i].t).filter((v) => v < 6).slice(0, 6).join();
+  }
+  // Промежутки между щелчками у обеих из одного узора.
+  const gaps = (v: string) => [...new Set(v.split(','))].sort().join();
+  expect(gaps(ways.harvester)).toBe(gaps(ways.seeder));
+});
+
+test('техника: три машины без повторов, дважды за круг музыки, пластины меняются', () => {
+  const s = scene(9, null), { farm } = s.spirits, came: { kind: string; plate: number; round: number }[] = [];
+  let last: unknown = null;
+  for (let i = 0; i < 60 * 400; i++) {
+    const bar = s.clock.step / 16, p = (bar % 56) / 56;
+    s.clock.now = { way: { part: p < 0.1 ? 'вступление' : p < 0.3 ? 'рост' : p < 0.55 ? 'тема' : p < 0.85 ? 'развитие' : 'возврат', round: Math.floor(bar / 56) } };
+    s.frame();
+    if (farm.run && farm.run !== last) { last = farm.run; came.push({ kind: farm.run.kind, plate: farm.run.plate.id, round: s.clock.now.way.round }); }
+  }
+  expect(came.length).toBeGreaterThanOrEqual(5);
+  expect(new Set(came.slice(0, 3).map((v) => v.kind)).size).toBe(3);
+  came.forEach((v, i) => { if (i) expect(v.kind).not.toBe(came[i - 1].kind); });
+  for (const r of [0, 1, 2]) expect(came.filter((v) => v.round === r).length).toBeLessThanOrEqual(2);
 });
 
 test('трактор и жители: на его пластину никто не встаёт, с группой не встречается', () => {

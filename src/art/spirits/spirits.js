@@ -5,7 +5,7 @@ import { CREW, along, bridges, drawBeam, labour, onto, span } from './carpenters
 import { CAST } from './cast.js';
 import { Draw, frameOf, stance } from './draw.js';
 import { Edge, TALL, alike, box, inside, nearest } from './edges.js';
-import { Farm } from './farm.js';
+import { Farm, MACHINES } from './farm.js';
 import { HALF, clearRay, fly, landing, smooth } from './flight.js';
 import { tint } from './props.js';
 import { RIDER, gallop, rides } from './riders.js';
@@ -28,7 +28,7 @@ function dicer(seed) {
 
 /** Место группы: кто и на какой пластине. */
 const siteOf = (kind, { edge, other }) => `${kind} ${edge.plate.id} ${other?.id ?? ''}`;
-const KINDS = ['plane', 'riders', 'carpenters'], GROUPS = new Set(KINDS), MACHINE = 'tractor';
+const KINDS = ['plane', 'riders', 'carpenters'], GROUPS = new Set(KINDS), FIELD = [...MACHINES, 'field'];
 
 export class Spirits {
   /** Кто сейчас на арте, по порядку прихода. */
@@ -46,14 +46,14 @@ export class Spirits {
   #known = null; #changed = false; #gift = null;
   #hang = null; #places = []; #left = []; #queue = []; #next = 0; #last = null; #guest = null; #came = new Set(); #dice = Math.random; #slow = 0; #pull = [0, 0]; #why = ''; #draw = new Draw();
 
-  /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, tractor, только трактор, или all, все без ожидания. film: короткое расписание для ролика. */
+  /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, tractor, seeder или harvester, одна машина по кругу, field, все три подряд, или all, все без ожидания. film: короткое расписание для ролика. */
   constructor(sound, only = null, voice = new Voice(sound), film = false) {
     this.sound = sound; this.voice = voice; this.film = film;
-    this.groups = KINDS.filter((v) => v === only || !(CAST[only] || GROUPS.has(only) || only === MACHINE));
+    this.groups = KINDS.filter((v) => v === only || !(CAST[only] || GROUPS.has(only) || FIELD.includes(only)));
     /** Техника. В ролике её пока нет. */
-    this.farm = !film && (only === MACHINE || !(CAST[only] || GROUPS.has(only))) ? new Farm(sound, voice) : null;
-    this.soon = only === 'all' || only === MACHINE || GROUPS.has(only) || !!CAST[only];
-    this.heroes = GROUPS.has(only) || only === MACHINE ? [] : CAST[only] ? [CAST[only]] : Object.values(CAST);
+    this.farm = !film && (FIELD.includes(only) || !(CAST[only] || GROUPS.has(only))) ? new Farm(sound, voice, MACHINES.includes(only) ? [only] : MACHINES, only === 'field') : null;
+    this.soon = only === 'all' || FIELD.includes(only) || GROUPS.has(only) || !!CAST[only];
+    this.heroes = GROUPS.has(only) || FIELD.includes(only) ? [] : CAST[only] ? [CAST[only]] : Object.values(CAST);
     this.most = CAST[only] ? 1 : MOST;
   }
 
@@ -113,13 +113,15 @@ export class Spirits {
     this.#kind = kind;
     return !!kind && (this.#gift || first || this.soon || this.#rounds[kind === 'riders' ? kind : 'plane'] !== this.sound.now.way.round);
   }
-  /** Трактор: раз за круг музыки, с роста, когда кто-то уже побывал и группы нет. */
+  /** Техника: до двух раз за круг музыки, с роста, когда кто-то уже побывал и группы нет. */
   #drive(lens, now, part, crowd, alone) {
     if (!this.farm || this.farm.run) return false;
     if (crowd) { this.farm.rest = now + 2 * BAR; return false; }
+    // Сначала первая группа. Ей негде: ждём недолго.
+    if (this.groups.length && !this.soon && !this.#met && this.#hang.hung < WAITED) return false;
     if (this.heroes.length && (!this.count || (!this.soon && part === 'вступление') || (this.soon && this.farm.rest && !this.#since))) return false;
     const { far } = this.#hang.body, seen = (x, y, { depth }) => { const k = 1 - depth / far, [a, b] = this.#hang.screen([x * k, y * k, depth], lens); return a > 0 && a < lens.W && b > 0 && b < lens.H; };
-    if (alone > 2 || !this.farm.call(now, this.soon ? null : this.sound.now?.way.round ?? 0, { free: (q) => this.#empty(q), seen, dice: this.#dice })) return false;
+    if (alone > 2 || !this.farm.call(now, this.soon ? null : this.sound.now?.way.round ?? 0, part, { free: (q) => this.#empty(q), seen, dice: this.#dice })) return false;
     if (!this.visits.length) this.voice.wake();
     return true;
   }

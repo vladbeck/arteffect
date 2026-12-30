@@ -24,8 +24,8 @@ export function frameOf(p) {
  * Стойка человека: ступни, вправо, вверх. down: насколько опустился, back: 1 за пластиной.
  * Назад от ребра не заваливается: там может быть нижняя пластина.
  */
-export function stance(f, { x, y, up, down = 0, back = 0 }) {
-  const c = Math.cos(up) * TALL, s = Math.sin(up) * TALL, U = f.X.map((v, i) => v * c + f.Y[i] * s), T = f.X.map((v, i) => v * s - f.Y[i] * c);
+export function stance(f, { x, y, up, down = 0, back = 0 }, size = 1) {
+  const c = Math.cos(up) * TALL * size, s = Math.sin(up) * TALL * size, U = f.X.map((v, i) => v * c + f.Y[i] * s), T = f.X.map((v, i) => v * s - f.Y[i] * c);
   if (U[2] < 0) U[2] *= back;
   const foot = add(add(f.at(x, y), U, -down), f.N, -back * (f.thick / 2 + 0.004));
   return { foot, U, T, N: f.N };
@@ -52,6 +52,7 @@ export class Draw {
     parts.forEach((part, i) => {
       const lift = (i - parts.length / 2) * LAYER, j = joints[part.name];
       const place = (x, y) => add(add(stand.foot, stand.T, x * face + lean * Math.max(0, y), stand.U, y), stand.N, lift);
+      if (part.tri) { const pts = [[j[0], j[1]], [j[2], j[3]], [j[4], j[5]]]; return this.shape(pts.map(([x, y]) => place(x, y)), stand.N, colors[i], pts, 40 + i); }
       if (!part.round) return this.bar(place, stand.N, j, part.wide, colors[i], 40 + i);
       const ring = Array.from({ length: 18 }, (_, k) => [part.round * Math.cos((k * Math.PI) / 9), part.round * Math.sin((k * Math.PI) / 9)]);
       this.shape(ring.map(([x, y]) => place(j[0] + x, j[1] + y)), stand.N, colors[i], ring, 40 + i);
@@ -95,7 +96,7 @@ export class Draw {
 }
 
 /** Отрезать всё за краем выпуклой пластины. Третье число точки меняется вдоль отрезка. */
-function clip(pts, P) {
+export function clip(pts, P) {
   if (pts.every(([x, y]) => inside(P, x, y))) return pts;
   P.forEach(([ax, ay], i) => {
     const [bx, by] = P[(i + 1) % P.length], side = ([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax), next = [];

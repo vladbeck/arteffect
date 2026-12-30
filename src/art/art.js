@@ -125,8 +125,8 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   let job = 0;
   const sound = new Sound(shell.ctx, true);
   sound.figures = () => picture?.voices() ?? [];
-  /** Жители арта. ?spirits=0 выключает, ?spirits=mower зовёт сразу. */
-  const spirits = guests === '0' ? null : new Spirits(sound, guests === 'mower' ? guests : null);
+  /** Жители арта. ?spirits=0 выключает, имя или all зовут сразу. */
+  const spirits = guests === '0' ? null : new Spirits(sound, guests);
   worker.onmessage = ({ data }) => {
     if (data.id !== job || state !== 'measure') return;
     spent = data.ms;

@@ -15,7 +15,7 @@ export interface ArtParts {
   debug: boolean;
   /** Подсказки жестов начать заново. */
   hints: boolean;
-  /** ?spirits: '0' без жителей арта, 'mower' косарь сразу и по кругу. */
+  /** ?spirits: '0' без жителей арта, имя зовёт одного по кругу, 'all' всех сразу. */
   spirits?: string | null;
   /** Фото вместо камеры (?photo). */
   photo?: ImageBitmap;

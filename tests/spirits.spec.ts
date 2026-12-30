@@ -18,7 +18,7 @@ const rect = (x: number, y: number, w: number, h: number, a: number) => {
 const circle = (x: number, y: number, r: number) => Array.from({ length: 90 }, (_, i) => [x + r * Math.cos((i / 89) * 2 * Math.PI), y + r * Math.sin((i / 89) * 2 * Math.PI)]);
 
 /** Арт без экрана: снизу вверх, y вниз. Косарю хватает места на большом круге, на листе и на пластине перед ним. */
-function scene(seed: number) {
+function scene(seed: number, only = 'mower') {
   const make = (id: number, form: string, poly: V[], rgb: V) => ({ id, form, poly, rgb, a: 0 });
   const hang = new Hang([
     make(0, 'rect', rect(-0.1, 0.35, 0.8, 0.6, 12), [178, 30, 28]),
@@ -26,14 +26,17 @@ function scene(seed: number) {
     make(2, 'rect', rect(-0.12, 0.42, 0.4, 0.25, -8), [18, 17, 16]),
     make(3, 'line', rect(0.2, 0.95, 0.5, 0.02, 10), [18, 17, 16]),
     make(4, 'rect', rect(-0.42, -0.3, 0.16, 0.3, 14), [222, 160, 20]),
+    // Женщине с вёдрами: угол, под которым пластина другого цвета.
+    ...(only === 'all' ? [make(5, 'rect', rect(0.3, 0.02, 0.3, 0.06, -4), [28, 104, 62])] : []),
   ], lens, 0.4, lookAt(0, 0));
   hang.open(0.2, 0.1);
   let t = 0, s = seed;
   const heard: { kind: string; t: number; k: number }[] = [];
   const clock = { get step() { return t / SIX; }, get time() { return t; }, when: (n: number) => n * SIX, form: { seed } };
-  const spirits = new Spirits(clock, 'mower', { play: (kind: string, at: number, k: number) => heard.push({ kind, t: at, k }), wake() {}, hush() {} });
+  const spirits = new Spirits(clock, only, { play: (kind: string, at: number, k: number) => heard.push({ kind, t: at, k }), wake() {}, hush() {} });
   return {
     hang, spirits, heard,
+    get visit() { return spirits.visits[0] ?? null; },
     dice: () => (s = (s * 48271) % 2147483647) / 2147483647,
     frame(eye = lookAt(0, 0), busy = false, fps = 60) {
       t += 1 / 60;
@@ -46,7 +49,7 @@ function scene(seed: number) {
     until(done: () => boolean, most = 60, eye = lookAt(0, 0)) { for (let i = 0; i < most * 60; i++) { this.frame(eye); if (done()) return; } throw new Error('не дождались'); },
   };
 }
-type Seen = { stand: { foot: V; T: V; U: V }; joints: Record<string, V>; face: number; behind: boolean; still: boolean; plate: { id: number; poly: V[]; under: unknown[] } };
+type Seen = { stand: { foot: V; T: V; U: V }; joints: Record<string, V>; face: number; behind: boolean; plate: { id: number; poly: V[]; under: unknown[] } };
 /** Место детали в пластине q: плоские координаты и расстояние до её середины. */
 function within(q: { normal: V; poly: V[] }) {
   const f = frameOf(q), o = f.at(0, 0) as V, d = f.X[0] * f.Y[1] - f.Y[0] * f.X[1];
@@ -54,7 +57,8 @@ function within(q: { normal: V; poly: V[] }) {
 }
 function touches(m: Seen, q: { normal: V; poly: V[] }, thick: number) {
   const at = within(q), put = (x: number, y: number) => m.stand.foot.map((v, i) => v + m.stand.T[i] * x * m.face + m.stand.U[i] * y);
-  return Object.values(m.joints).some((j) => {
+  // Треугольник проверяем по трём сторонам.
+  return Object.values(m.joints).flatMap((j) => (j.length === 6 ? [j.slice(0, 4), j.slice(2), [j[4], j[5], j[0], j[1]]] : [j])).some((j) => {
     const [a, b] = (j.length > 2 ? [put(j[0], j[1]), put(j[2], j[3])] : [put(j[0], j[1] - 0.1), put(j[0], j[1] + 0.1)]).map(at);
     const ways = a.z * b.z < 0 ? [a.z / (a.z - b.z)] : [];
     for (let i = 0; i <= 10; i++) if (Math.abs(a.z + ((b.z - a.z) * i) / 10) < thick / 2) ways.push(i / 10);
@@ -73,17 +77,17 @@ test('спириты: косарь держится за ребро, обход�
       if (s.hang.stage === 'hang') {
         const all = s.hang.body.plates, any = all[Math.floor(s.dice() * all.length)];
         if (s.dice() < 0.05) s.hang.sing(any.id, s.dice());
-        if (s.dice() < 0.02) { const p = s.dice() < 0.6 && s.spirits.visit ? s.spirits.visit.plate : any, v = p.poly[Math.floor(s.dice() * p.poly.length)]; s.hang.body.press(p.id, v[0], v[1]); }
+        if (s.dice() < 0.02) { const p = s.dice() < 0.6 && s.visit ? s.visit.plate : any, v = p.poly[Math.floor(s.dice() * p.poly.length)]; s.hang.body.press(p.id, v[0], v[1]); }
       }
       expect(s.frame(s.hang.stage === 'hang' ? eye : undefined).every(Number.isFinite)).toBe(true);
-      const m = s.spirits.seen as Seen | null;
+      const m = (s.spirits.people[0] ?? null) as Seen | null;
       if (!m || m.behind) continue;
       frames++;
       plates.add(m.plate.id);
       const p = m.plate as unknown as { normal: V; poly: V[]; id: number }, at = within(p)(m.stand.foot), P = p.poly;
       const gap = Math.min(...P.map(([ax, ay], k) => { const [bx, by] = P[(k + 1) % P.length], l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1, u = Math.min(1, Math.max(0, ((at.x - ax) * (bx - ax) + (at.y - ay) * (by - ay)) / l2)); return Math.hypot(ax + u * (bx - ax) - at.x, ay + u * (by - ay) - at.y); }));
       far = Math.max(far, gap, Math.abs(at.z));
-      if (s.spirits.visit.keys.some((k: { stop: { corner?: boolean } }) => k.stop.corner)) turned.add('угол');
+      if (s.visit.keys.some((k: { stop: { corner?: boolean } }) => k.stop.corner)) turned.add('угол');
       if (m.plate.id === 1 && Math.abs(Math.atan2(m.stand.U[0], m.stand.U[1])) > 1) turned.add('круг');
       for (const q of s.hang.body.plates) if (q !== m.plate && touches(m, q, s.hang.body.thick)) through++;
       if (touches(m, p, s.hang.body.thick)) own++;
@@ -102,28 +106,28 @@ test('спириты: косарь держится за ребро, обход�
 test('спириты: приходит вскоре после раскрытия, с линии уходит линией в ребро, только на виду', () => {
   const s = scene(5);
   let wait = 0;
-  while (!s.spirits.visit) { s.frame(); if (s.hang.stage === 'hang') wait += 1 / 60; expect(wait).toBeLessThan(2); }
+  while (!s.visit) { s.frame(); if (s.hang.stage === 'hang') wait += 1 / 60; expect(wait).toBeLessThan(2); }
   // Свой уход и ладонь: в обоих случаях никого и ничего не осталось.
   const low = lookAt(0, -0.5);
   for (const palm of [false, true]) {
-    s.until(() => s.spirits.visit?.plate.id === 3 && s.spirits.visit.raw > 40, 200, low);
-    const v = s.spirits.visit;
+    s.until(() => s.visit?.plate.id === 3 && s.visit.raw > 40, 200, low);
+    const v = s.visit;
     expect(v.keys.at(-1)).toMatchObject({ side: 1, melt: 1 });
-    if (palm) { for (let i = 0; i < 40; i++) { s.hang.shutter(Math.min(0.33, i / 60), true, 1 / 60); s.frame(); } expect(s.spirits.visit).toBeNull(); expect(s.frame()).toHaveLength(0); }
-    else s.until(() => s.spirits.visit !== v, 60, low);
+    if (palm) { for (let i = 0; i < 40; i++) { s.hang.shutter(Math.min(0.33, i / 60), true, 1 / 60); s.frame(); } expect(s.visit).toBeNull(); expect(s.frame()).toHaveLength(0); }
+    else s.until(() => s.visit !== v, 60, low);
   }
   // Смотрят в сторону: никто не приходит. Вернулись: приходит.
   const t = scene(5), aside = lookAt(1.6, 0);
   while (t.hang.stage !== 'hang') t.frame();
-  for (let i = 0; i < 600; i++) { t.frame(aside); expect(t.spirits.visit).toBeNull(); }
-  t.until(() => !!t.spirits.visit, 1);
+  for (let i = 0; i < 600; i++) { t.frame(aside); expect(t.visit).toBeNull(); }
+  t.until(() => !!t.visit, 1);
 });
 
 test('спириты: ладонь, лист, нажатие, меню и медленный телефон', () => {
-  const s = scene(77), mowing = () => s.spirits.visit?.raw > 40;
+  const s = scene(77), mowing = () => s.visit?.raw > 40;
   s.until(mowing);
   // Нажали на его пластину: сел, дело стоит, пока держат, потом продолжает с той же доли.
-  const v = s.spirits.visit, at = v.pos;
+  const v = s.visit, at = v.pos;
   s.spirits.press(v.plate.id);
   for (let i = 0; i < 90; i++) s.frame();
   expect(v.crouch).toBe(1);
@@ -137,7 +141,7 @@ test('спириты: ладонь, лист, нажатие, меню и мед
   expect(v.lean).toBeLessThan(-0.05);
 
   // Каждый металл косы ровно на сильной доле и выше прежнего.
-  s.until(() => s.spirits.visit !== v);
+  s.until(() => s.visit !== v);
   const cuts = s.heard.filter((h) => h.kind === 'blade').slice(0, 4);
   expect(cuts.map((h) => h.k)).toEqual([0, 1, 2, 3]);
   for (const h of cuts) expect(Math.abs(h.t / SIX / 4 - Math.round(h.t / SIX / 4))).toBeLessThan(0.001);
@@ -147,28 +151,52 @@ test('спириты: ладонь, лист, нажатие, меню и мед
   let steps = 0;
   for (let i = 0; i < 60; i++) { s.hang.shutter(Math.min(0.33, i / 60), true, 1 / 60); const list = s.frame(); if (s.hang.fold > 0 && list.length) steps++; }
   expect(steps / 60).toBeLessThan(0.4);
-  expect(s.spirits.visit).toBeNull();
+  expect(s.visit).toBeNull();
   for (let i = 0; i < 60; i++) { s.hang.shutter(0, false, 1 / 60); s.frame(); }
-  for (let i = 0; i < 16 * 60; i++) { s.frame(); expect(s.spirits.visit).toBeNull(); }
+  for (let i = 0; i < 16 * 60; i++) { s.frame(); expect(s.visit).toBeNull(); }
   s.until(mowing, 20);
 
   // Лист: уходит раньше, чем картина легла.
   const down = lookAt(0, -1.4);
   for (let i = 0; i < 80; i++) s.frame(down);
   expect(s.hang.lay).toBe(1);
-  expect(s.spirits.visit).toBeNull();
+  expect(s.visit).toBeNull();
   expect(s.frame(down)).toHaveLength(0);
 
   // Меню открыто или кадров мало: никто не приходит.
-  for (let i = 0; i < 25 * 60; i++) { s.frame(undefined, true); expect(s.spirits.visit).toBeNull(); }
+  for (let i = 0; i < 25 * 60; i++) { s.frame(undefined, true); expect(s.visit).toBeNull(); }
   for (let i = 0; i < 5 * 60; i++) s.frame(undefined, i < 200, 30);
-  expect(s.spirits.visit).toBeNull();
-  s.until(() => !!s.spirits.visit, 5);
+  expect(s.visit).toBeNull();
+  s.until(() => !!s.visit, 5);
+});
+
+test('спириты: приходят все пятеро, не больше трёх, каждый на своей пластине', () => {
+  const came = new Set<string>(), order: string[] = [], known = new Set<unknown>();
+  let through = 0, most = 0;
+  for (const seed of [8, 91, 1204]) {
+    const s = scene(seed, 'all');
+    for (let i = 0; i < 60 * 80; i++) {
+      if (s.hang.stage === 'hang' && s.dice() < 0.05) s.hang.sing(Math.floor(s.dice() * 6), s.dice());
+      expect(s.frame().every(Number.isFinite)).toBe(true);
+      const { visits, people } = s.spirits;
+      most = Math.max(most, visits.length);
+      expect(new Set(visits.map((v: { plate: unknown }) => v.plate)).size).toBe(visits.length);
+      for (const v of visits) if (!known.has(v)) { known.add(v); came.add(v.hero.title); order.push(`${seed} ${v.hero.title}`); if (visits.length === 1 && s.spirits.count === 1) expect(v.ray, 'первого приносит квадрат').toBeTruthy(); }
+      for (const m of people as Seen[]) if (!m.behind) for (const q of s.hang.body.plates) if (q !== m.plate && touches(m, q, s.hang.body.thick)) through++;
+    }
+    // Всё, что звучит в долю, стоит на сетке шестнадцатых.
+    for (const h of s.heard) expect(Math.abs(h.t / SIX - Math.round(h.t / SIX))).toBeLessThan(0.001);
+  }
+  expect([...came].sort()).toEqual(['дровосек', 'женщина с вёдрами', 'косарь', 'силач', 'точильщик']);
+  expect(order.some((v, i) => i > 0 && v === order[i - 1]), 'двое одинаковых подряд').toBe(false);
+  expect(most).toBeGreaterThan(1);
+  expect(most).toBeLessThanOrEqual(3);
+  expect(through).toBe(0);
 });
 
 // ---------- В игре ----------
 
-type Sup = { state: string; hang: { stage: string; hung: number; seen: number; lay: number }; spirits: { visit: { raw: number } | null; count: number } | null };
+type Sup = { state: string; hang: { stage: string; hung: number; seen: number; lay: number }; spirits: { visits: { raw: number }[]; count: number } | null };
 const until = (page: Page, expr: string, timeout = 30_000) => page.waitForFunction(`(() => { const a = window.sup; return !!a && (${expr}); })()`, null, { timeout });
 const get = <T>(page: Page, fn: (a: Sup) => T) => page.evaluate(`(${fn.toString()})(window.sup)`) as Promise<T>;
 async function open(page: Page, query: string, hints: string[]) {
@@ -192,15 +220,15 @@ async function open(page: Page, query: string, hints: string[]) {
 test('спириты в игре: косарь приходит, косит и прячется под ладонью', async ({ page }) => {
   const errors = await open(page, '&spirits=mower', ['look', 'menu', 'close']);
   const shot = (name: string) => page.screenshot({ path: `test-results/shots/9-${name}.png` });
-  await until(page, 'a.spirits.visit?.raw >= 11');
+  await until(page, 'a.spirits.visits[0]?.raw >= 11');
   await shot('square');
-  await until(page, 'a.spirits.visit?.raw >= 31');
+  await until(page, 'a.spirits.visits[0]?.raw >= 31');
   await shot('grass');
-  await until(page, 'a.spirits.visit?.raw >= 41');
+  await until(page, 'a.spirits.visits[0]?.raw >= 41');
   await shot('mower');
   await page.keyboard.down('c');
   await until(page, "a.hang.stage === 'shut'");
-  expect(await get(page, (a) => a.spirits!.visit)).toBeNull();
+  expect(await get(page, (a) => a.spirits!.visits.length)).toBe(0);
   await page.keyboard.up('c');
 
   // Тише касания примерно на 10 дБ.
@@ -213,7 +241,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone'].map((kind) => peak((_, v) => v.play(kind, 0.3, 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -233,6 +261,6 @@ test('спириты в игре: сами приходят не раньше 15
   const errors = await open(page, '', ['look', 'menu', 'close']);
   await until(page, 'a.hang.seen > 14.5', 30_000);
   expect(await get(page, (a) => a.spirits!.count)).toBe(0);
-  await until(page, 'a.spirits.visit?.raw > 20', 15_000);
+  await until(page, 'a.spirits.visits[0]?.raw > 20', 15_000);
   expect(errors).toEqual([]);
 });

@@ -18,13 +18,13 @@ export class Voice {
   /**
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
-   * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп. long: секунды.
+   * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -37,6 +37,7 @@ export class Voice {
     else if (kind === 'lift') this.#ring(metal.tune(5, k), t, 0.018, 0.5);
     else if (kind === 'chord') for (let i = 0; i < k; i++) this.#ring(metal.tune(5, i), t, 0.026 / k, 1.2);
     else if (kind === 'run') this.#run(t, long);
+    else if (kind === 'string') for (const [ratio, level, sec] of [[1, 0.024, 0.9], [2, 0.009, 0.5], [3, 0.004, 0.25]]) this.#osc(metal.tune(-5, 0) * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + 0.004); g.exponentialRampToValueAtTime(0.0001, end); });
     else if (kind === 'gallop') this.#gallop(metal.tune(-5, 0), t, long);
     else if (kind === 'hum') this.#hum(metal.tune(-5, 0), t, long);
     else this.#tone(metal.tune(5, 1), t, long);

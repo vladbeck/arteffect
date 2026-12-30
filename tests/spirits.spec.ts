@@ -18,9 +18,9 @@ const rect = (x: number, y: number, w: number, h: number, a: number) => {
 const circle = (x: number, y: number, r: number) => Array.from({ length: 90 }, (_, i) => [x + r * Math.cos((i / 89) * 2 * Math.PI), y + r * Math.sin((i / 89) * 2 * Math.PI)]);
 
 /** Арт без экрана: снизу вверх, y вниз. Косарю хватает места на большом круге, на листе и на пластине перед ним. */
-function scene(seed: number, only: string | null = 'mower') {
+function scene(seed: number, only: string | null = 'mower', plates: unknown[] | null = null) {
   const make = (id: number, form: string, poly: V[], rgb: V) => ({ id, form, poly, rgb, a: 0 });
-  const hang = new Hang([
+  const hang = new Hang(plates ?? [
     make(0, 'rect', rect(-0.1, 0.35, 0.8, 0.6, 12), [178, 30, 28]),
     make(1, 'circle', circle(0.12, -0.42, 0.26), [38, 86, 190]),
     make(2, 'rect', rect(-0.12, 0.42, 0.4, 0.25, -8), [18, 17, 16]),
@@ -299,6 +299,65 @@ test('спириты: всадники раз за круг, в развитии
   expect(run('развитие', 1, 60)).toBe(1);
 });
 
+test('спириты: плотники кладут мост, прыгают на нём и уносят', () => {
+  const make = (id: number, poly: V[], rgb: V) => ({ id, form: 'rect', poly, rgb, a: 0 });
+  // Две пластины рядом, между ними два с лишним роста.
+  const s = scene(5, 'carpenters', [make(0, rect(-0.27, 0.1, 0.36, 0.3, 5), [178, 30, 28]), make(1, rect(0.24, 0.12, 0.34, 0.3, -4), [38, 86, 190])]);
+  s.until(() => s.spirits.visits.length > 0);
+  const men = [...s.spirits.visits], [lead] = men, { job } = lead, ends: { near: V; far: V; long: number }[] = [];
+  expect(men).toHaveLength(3);
+  expect(lead.other.id).not.toBe(lead.plate.id);
+  const jump = job.jumps[0], off = job.beam.find((k: { to: string; long?: number }) => k.to === 'over' && k.long).at;
+  s.until(() => {
+    // Пластины качаются и вздрагивают, пока мост лежит.
+    if (s.dice() < 0.1) s.hang.sing(Math.floor(s.dice() * 2), s.dice());
+    if (lead.pos > 57 && lead.pos < off - 1) {
+      const { a, b } = job.now;
+      ends.push({ near: within(lead.plate)(a) as unknown as V, far: within(lead.other)(b) as unknown as V, long: Math.hypot(...a.map((v: number, i: number) => v - b[i])) });
+    }
+    return lead.pos > jump - 2 + 0.7;
+  });
+  // Ближний конец закреплён, длина не меняется.
+  const xs = ends.map((e) => (e.near as unknown as { x: number }).x), longs = ends.map((e) => e.long);
+  expect((Math.max(...xs) - Math.min(...xs)) / TALL).toBeLessThan(0.1);
+  expect(Math.max(...longs) - Math.min(...longs)).toBeLessThan(1e-6);
+  // Прыгает над серединой моста, между пластинами.
+  const him = s.spirits.people.find((p: { visit: unknown }) => p.visit === lead).stand.foot, w = (him[0] - job.now.a[0]) / (job.now.b[0] - job.now.a[0]);
+  expect(w).toBeGreaterThan(0.35);
+  expect(w).toBeLessThan(0.65);
+  expect(him[1]).toBeGreaterThan((job.now.a[1] + job.now.b[1]) / 2);
+  // Ладонь прячет всех. Второй раз досматриваем до конца: мост унесли.
+  for (let i = 0; i < 45; i++) { s.hang.shutter(Math.min(0.33, i / 60), true, 1 / 60); s.frame(); }
+  expect(s.frame()).toHaveLength(0);
+  for (let i = 0; i < 60; i++) { s.hang.shutter(0, false, 1 / 60); s.frame(); }
+  s.until(() => s.spirits.visits.length > 0 && s.spirits.visits[0] !== lead, 40);
+  const next = s.spirits.visits[0], from = s.heard.length;
+  s.until(() => !s.spirits.visits.includes(next), 40);
+  expect(next.job.now).toBeNull();
+  const kinds = s.heard.slice(from).map((h) => h.kind);
+  expect(kinds.filter((k) => k === 'wood')).toHaveLength(4);
+  expect(kinds.filter((k) => k === 'string')).toHaveLength(2);
+  expect(kinds).not.toContain('none');
+});
+
+test('спириты: мост между пластинами со снимка, а место за кадром названо', () => {
+  // Углы со снимка с телефона: серая пластина ближе синей, мост между ними под 35 градусов.
+  const shot: V[][] = [
+    [[-40, 372], [852, 640], [850, 661], [-40, 398]], [[256, 532], [508, 597], [505, 610], [253, 545]], [[675, 644], [950, 717], [948, 732], [672, 660]], [[52, 567], [543, 690], [498, 951], [0, 850]],
+    [[638, 820], [935, 884], [887, 1109], [597, 1055]], [[-150, 1050], [436, 1148], [376, 1517], [-150, 1465]], [[-100, 1735], [250, 1770], [246, 1800], [-100, 1766]], [[332, 1789], [607, 1815], [602, 1842], [327, 1817]],
+  ] as unknown as V[][], c = Math.cos(Math.PI / 15), k = Math.sin(Math.PI / 15);
+  const plates = () => shot.map((poly, id) => ({ id, form: 'rect', a: 0, rgb: [30, 80, 190], poly: poly.map(([px, py]) => { const x = (px - 460) / 1617, y = (1065 - py) / 1617; return [x * c - y * k, x * k + y * c]; }).reverse() }));
+  const s = scene(5, 'carpenters', plates());
+  s.until(() => s.spirits.visits.length > 0);
+  const [lead] = s.spirits.visits;
+  expect([lead.plate.id, lead.other.id].sort()).toEqual([3, 4]);
+  // Телефон смотрит в сторону: места есть, но никто не приходит.
+  const away = scene(5, 'carpenters', plates()), eye = lookAt(1.2, 0);
+  for (let i = 0; i < 600; i++) away.frame(eye);
+  expect(away.spirits.visits).toHaveLength(0);
+  expect(away.spirits.note).toContain('места есть, но не в кадре');
+});
+
 // ---------- В игре ----------
 
 type Sup = { state: string; hang: { stage: string; hung: number; seen: number; lay: number }; spirits: { visits: { raw: number }[]; count: number } | null };
@@ -346,7 +405,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));

@@ -83,11 +83,11 @@ export function path(hang, lens, { first }) {
 }
 const over = (p, t) => { const k = (t - PASS / 2) / (PASS / 2); return [p.x + k * p.half, p.y + k * SLOPE * Math.min(0.5, p.half)]; };
 
-/** Стойка в воздухе. stand: где он будет стоять. Кончается точно в ней. */
-export function float(way, drop, t, stand, far) {
+/** Стойка в воздухе. stand: где он будет стоять. Кончается точно в ней. side: насколько в стороне от середины самолёта выпал. */
+export function float(way, drop, t, stand, far, side = 0) {
   const z1 = stand.foot[2], k1 = 1 - z1 / far, flat = (v) => v.map((m) => m / k1), [x0, y0] = over(way, drop), near = smooth((t - 0.55) / 0.25), last = smooth((t - 0.8) / 0.2), a = Math.min(1, t / 0.8);
   const U1 = flat(stand.U), T1 = flat(stand.T), end = [stand.foot[0] / k1, stand.foot[1] / k1], hover = end.map((v, i) => v + U1[i] * 0.3);
-  const x = mix(x0, hover[0], smooth(a)) + 0.008 * Math.sin(t * 14) * (1 - a), y = mix(y0 - TALL * 0.7, hover[1], a), z = mix(FRONT, z1, last), k = 1 - z / far;
+  const x = mix(x0 + side, hover[0], smooth(a)) + 0.008 * Math.sin(t * 14) * (1 - a), y = mix(y0 - TALL * 0.7, hover[1], a), z = mix(FRONT, z1, last), k = 1 - z / far;
   const turn = (from, to) => unit(from.map((v, i) => mix(v, to[i], near))).map((v) => v * mix(TALL, Math.hypot(...to), near) * k);
   return { foot: [mix(x, end[0], last) * k, mix(y, end[1], last) * k, z], T: turn([1, 0, 0], T1), U: turn([0, 1, 0], U1), N: stand.N };
 }

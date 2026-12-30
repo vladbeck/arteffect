@@ -412,6 +412,43 @@ test('спириты в игре: косарь приходит, косит и �
   const mean = db.touch.reduce((a, b) => a + b) / 4, loud = Math.max(...db.quiet);
   expect(mean - loud).toBeGreaterThan(7);
   expect(mean - loud).toBeLessThan(14);
+  // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
+  const phone = await page.evaluate(async () => {
+    const { sound, spirits } = (window as any).sup;
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord'].map(async (kind) => {
+      const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
+      s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
+      v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : 1, 0.6);
+      const again = new OfflineAudioContext(1, 72000, 48000), n = again.createBufferSource(), a = again.createBiquadFilter(), b = again.createBiquadFilter();
+      n.buffer = await ctx.startRendering();
+      for (const f of [a, b]) { f.type = 'highpass'; f.frequency.value = 450; }
+      n.connect(a).connect(b).connect(again.destination); n.start();
+      const d = (await again.startRendering()).getChannelData(0);
+      let most = 0;
+      for (let i = 0; i + 2880 < d.length; i += 1440) most = Math.max(most, d.subarray(i, i + 2880).reduce((e, x) => e + x * x, 0));
+      return 10 * Math.log10(most / 2880);
+    }));
+  });
+  console.log('дБ на телефоне', JSON.stringify(phone));
+  expect(Math.min(...phone)).toBeGreaterThan(phone[0] - 10);
+  expect(errors).toEqual([]);
+});
+
+test('спириты в игре: часы звука встали, игра перезапускает звук', async ({ page }) => {
+  const errors = await open(page, '&spirits=mower&debug=1', ['look', 'menu', 'close']);
+  // Как на iPhone после другого приложения: состояние «идёт», а время стоит, пока звук не остановят и не пустят снова.
+  await page.evaluate(() => {
+    const { ctx } = (window as any).sup.sound, real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime')!, at = ctx.currentTime, stop = ctx.suspend.bind(ctx);
+    Object.defineProperty(ctx, 'currentTime', { configurable: true, get: () => at });
+    ctx.suspend = () => { delete ctx.currentTime; delete ctx.suspend; void real; return stop(); };
+  });
+  const from = await get(page, (a: any) => a.sound.step);
+  await page.waitForFunction((v) => (window as any).sup.sound.step > v + 16, from, { timeout: 8000 });
+  expect(await page.locator('#art-debug').textContent()).toContain('перезапусков 1');
+  expect(await get(page, (a: any) => a.sound.ctx.state)).toBe('running');
+  // Дальше часы идут сами, и лишних перезапусков нет.
+  await page.waitForTimeout(2500);
+  expect(await page.locator('#art-debug').textContent()).toContain('перезапусков 1');
   expect(errors).toEqual([]);
 });
 

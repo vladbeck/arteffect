@@ -3,7 +3,7 @@ import { DEPTH, apart } from '../space.js';
 import { TALL, inside } from './edges.js';
 
 /** Половина стороны. */
-export const HALF = 0.05;
+export const HALF = 0.0375;
 const FAR = 17, FRONT = DEPTH / 2 + 0.15, POINT = 0.25;
 const mix = (a, b, t) => a + (b - a) * t;
 export const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };

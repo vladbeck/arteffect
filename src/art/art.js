@@ -513,7 +513,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     save.update(state === 'space' && hang.stage === 'hang' && !hang.fold, hang?.lay > 0.5);
     hud.paper((hang?.white ?? picture?.white ?? 0) > 0.5);
     hud.update(dt);
-    if (debug) out.textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}${sound.now ? `, такт ${sound.now.bar} из ${sound.form.bars}, ${sound.now.way.part}, сила ${sound.now.way.e.toFixed(2)}` : ''}${spirits && state === 'space' ? `\nспириты: ${spirits.note}` : ''}`;
+    if (debug) out.textContent = `${state} ${fps.toFixed(0)} к/с, расчёт ${spent.toFixed(0)} мс\nскорость ${motion.speed.toFixed(1)}, крен ${(motion.lean - level).toFixed(0)}, датчики ${motion.ready ? 'да' : 'нет'}\n${shell.health}\nсвет ${watch.luma.toFixed(2)}, детали ${watch.detail.toFixed(3)}, закрыта ${watch.closed ? 'да' : 'нет'}\nфигур ${picture?.count ?? 0}${sound.now ? `, такт ${sound.now.bar} из ${sound.form.bars}, ${sound.now.way.part}, сила ${sound.now.way.e.toFixed(2)}` : ''}${spirits && state === 'space' ? `\nспириты: ${spirits.note}` : ''}`;
   }
 
   // ---------- Вход ----------

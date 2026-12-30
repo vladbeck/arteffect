@@ -25,6 +25,8 @@ const HUM = [[36.71, 0.5], [37.04, 0.42], [73.5, 0.34], [110.3, 0.2], [147, 0.13
 const BELL = [[587.33, 0.5], [588.1, 0.5], [880, 0.28], [881.3, 0.28]];
 /** Как часто будить планировщик, мс. Время нот от этого не зависит. */
 const WAKE = 25;
+/** Часы звука стоят дольше: перезапустить. Как часто пробовать снова, мс. */
+const STUCK = 700, RETRY = 1500;
 
 /** Весь звук синтезируется здесь, внешних файлов нет. */
 export class Sound {
@@ -40,6 +42,8 @@ export class Sound {
   private wait = 0;
   private t = 0;
   private timer = 0;
+  /** Часы звука: стояли ли они, сколько миллисекунд и сколько раз их перезапускали. */
+  private clock = { at: -1, moved: 0, tried: 0, stuck: 0, restarts: 0 };
 
   /** Создавать прямо в обработчике нажатия. С offline: запись в файл, без живого звука. */
   constructor(offline?: OfflineAudioContext) {
@@ -67,14 +71,19 @@ export class Sound {
     const ctx = new AudioContext({ latencyHint: CFG.audioLatency });
     void ctx.resume();
     const wake = () => {
-      if (document.visibilityState === 'visible') void ctx.resume();
+      if (document.visibilityState !== 'visible') return;
+      if (this.clock.stuck > STUCK && ctx.state === 'running') this.restart(ctx);
+      else void ctx.resume().catch(() => {});
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void ctx.suspend();
+      this.clock.moved = this.clock.tried = performance.now();
+      this.clock.stuck = 0;
+      if (document.visibilityState === 'hidden') void ctx.suspend().catch(() => {});
       else wake();
     });
     document.addEventListener('pointerdown', wake);
     document.addEventListener('touchend', wake);
+    window.setInterval(() => this.watch(ctx), 250);
     // Вернулись на вкладку: музыка продолжает с начала такта.
     let away = false;
     ctx.addEventListener('statechange', () => {
@@ -85,6 +94,35 @@ export class Sound {
       }
     });
     return ctx;
+  }
+
+  /**
+   * iPhone после другого приложения иногда говорит «звук идёт», а часы стоят, или пропускает просьбу продолжить.
+   * По этим часам идут музыка и жители арта, поэтому замерло бы всё.
+   */
+  private watch(ctx: AudioContext) {
+    const c = this.clock, now = performance.now();
+    if (document.visibilityState !== 'visible' || ctx.state === 'closed' || ctx.currentTime !== c.at) {
+      c.at = ctx.currentTime;
+      c.moved = now;
+      c.stuck = 0;
+      return;
+    }
+    c.stuck = now - c.moved;
+    if (c.stuck < STUCK || now - c.tried < RETRY) return;
+    this.restart(ctx);
+  }
+  private restart(ctx: AudioContext) {
+    this.clock.tried = performance.now();
+    this.clock.restarts++;
+    // Просьбу продолжить зовём сразу: в касании она должна прозвучать до первого ожидания.
+    if (ctx.state === 'running') void ctx.suspend().catch(() => {});
+    void ctx.resume().catch(() => {});
+  }
+  /** Для показаний. */
+  get health() {
+    const { stuck, restarts } = this.clock;
+    return `звук ${this.ctx.state}${stuck > STUCK ? `, часы стоят ${(stuck / 1000).toFixed(0)} с` : ''}${restarts ? `, перезапусков ${restarts}` : ''}`;
   }
 
   close() {

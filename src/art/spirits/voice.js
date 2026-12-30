@@ -20,13 +20,13 @@ export class Voice {
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
    * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту,
-   * motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
+   * sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -43,6 +43,9 @@ export class Voice {
     else if (kind === 'gallop') this.#gallop(metal.tune(-5, 0), t, long);
     else if (kind === 'motor') this.#wood(metal.tune(-5, 0), t, k ? 0.016 : 0.024);
     else if (kind === 'turn') this.#ring(metal.tune(5, k), t, 0.018, 0.4);
+    else if (kind === 'sickle') { this.#ring(metal.tune(10, k + 2), t, 0.018, 0.15); this.#noise(t, 0.05, 6800, 1.6, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.035, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.045); }); }
+    else if (kind === 'thud') { this.#pluck(metal.tune(-5, 0), t, 0.02); this.#pluck(metal.tune(-5, 0) * 4, t, 0.012); }
+    else if (kind === 'sheaf') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.01, 0.9); this.#ring(f * (f < 220 ? 4 : 2), t, 0.013, 0.8); }
     else if (kind === 'seed') this.#pluck(metal.tune(5, k), t, 0.03);
     else if (kind === 'sprout') this.#pluck(metal.tune(5, k), t, 0.02);
     else if (kind === 'grain') this.#ring(metal.tune(5, k) * 2, t, 0.024, 0.5);

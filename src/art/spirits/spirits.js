@@ -215,9 +215,11 @@ export class Spirits {
     const here = this.#places.filter((p) => p.edge.hero !== again && this.#free(p.edge.plate) && (this.count || p.air) && seen(p)), heroes = new Set(here.map((p) => p.edge.hero));
     // Побывали все, для кого есть место: начинаем заново.
     if ([...heroes].every((h) => this.#came.has(h))) { const last = [...this.#came].at(-1); this.#came = new Set(heroes.size > 1 && last ? [last] : []); }
+    // Косарь и жница: пока один работает, второй часто приходит следом.
+    const pair = [CAST.mower, CAST.reaper], partner = this.visits.find((v) => pair.includes(v.hero) && !v.fled), mate = partner && this.#dice() < 0.5 ? pair.find((h) => h !== partner.hero && !this.#came.has(h)) : null;
     const luck = new Map([...heroes, ...body.plates].map((k) => [k, this.#dice()])), groups = new Map();
     // У людей и пластин шансы равные, сколько бы мест у них ни было.
-    const list = here.map((p) => ({ p, rank: (p.edge.plate === this.#last ? 100 : 0) + (this.#came.has(p.edge.hero) ? 10 : 0) + luck.get(p.edge.hero) * 4 + luck.get(p.edge.plate) + this.#dice() * 0.2 })).sort((a, b) => a.rank - b.rank);
+    const list = here.map((p) => ({ p, rank: (p.edge.plate === this.#last ? 100 : 0) - (p.edge.hero === mate ? 50 : 0) + (this.#came.has(p.edge.hero) ? 10 : 0) + luck.get(p.edge.hero) * 4 + luck.get(p.edge.plate) + this.#dice() * 0.2 })).sort((a, b) => a.rank - b.rank);
     // По два места на человека и пластину: остальные почти такие же.
     return list.filter(({ p }) => { const key = `${p.edge.hero.title}${p.edge.plate.id}`, n = (groups.get(key) ?? 0) + 1; groups.set(key, n); return n <= 2; }).slice(0, 24).map((v) => v.p);
   }
@@ -304,7 +306,7 @@ export class Spirits {
       const at = this.sound.when(v.start + e.at + (e.raw ? 0 : v.offset)), wait = at - this.sound.time;
       if (wait > AHEAD) continue;
       e.sent = true;
-      if (wait > 0.005 && e.kind) this.voice.play(e.kind, at, e.kind === 'note' ? { form: e.plate.form, k: this.#degree(e.plate, e.lower) } : e.k, (e.steps ?? 0) * SIX);
+      if (wait > 0.005 && e.kind) this.voice.play(e.kind, at, e.kind === 'note' ? { form: e.plate.form, k: this.#degree(e.plate, e.lower) } : e.kind === 'sheaf' ? { form: e.plate.form, k: Math.min(2, this.#degree(e.plate)) + e.k * 2 } : e.k, (e.steps ?? 0) * SIX);
     }
     if (v.pos < v.end) return true;
     return (v.wilt += dt / 0.15) < 1;

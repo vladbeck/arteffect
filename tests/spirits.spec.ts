@@ -177,7 +177,7 @@ test('спириты: ладонь, лист, нажатие, меню и мед
   s.until(() => !!s.visit, 5);
 });
 
-test('спириты: приходят все пятеро, не больше трёх, вместе с группой не больше семи', () => {
+test('спириты: приходят все шестеро, не больше трёх, вместе с группой не больше семи', () => {
   const came = new Set<string>(), order: string[] = [], known = new Set<unknown>();
   let through = 0, most = 0;
   for (const seed of [8, 91, 1204]) {
@@ -197,7 +197,7 @@ test('спириты: приходят все пятеро, не больше т
     // Всё, что звучит в долю, стоит на сетке шестнадцатых.
     for (const h of s.heard) expect(Math.abs(h.t / SIX - Math.round(h.t / SIX))).toBeLessThan(0.001);
   }
-  expect([...came].sort()).toEqual(['дровосек', 'женщина с вёдрами', 'косарь', 'силач', 'точильщик']);
+  expect([...came].sort()).toEqual(['дровосек', 'женщина с вёдрами', 'жница', 'косарь', 'силач', 'точильщик']);
   expect(order.some((v, i) => i > 0 && v === order[i - 1]), 'двое одинаковых подряд').toBe(false);
   expect(most).toBeGreaterThan(3);
   expect(most).toBeLessThanOrEqual(7);
@@ -421,7 +421,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -431,10 +431,10 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
-      v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
+      v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
       const again = new OfflineAudioContext(1, 72000, 48000), n = again.createBufferSource(), a = again.createBiquadFilter(), b = again.createBiquadFilter();
       n.buffer = await ctx.startRendering();
       for (const f of [a, b]) { f.type = 'highpass'; f.frequency.value = 450; }
@@ -542,6 +542,44 @@ test('спириты и правка: с пластины прячутся, ос
   body.restack(); s.hang.editing = false; s.spirits.renew();
   expect(body.plates.filter((p: { id: number }) => p.id !== 3).map((p: { poly: V[] }) => JSON.stringify(p.poly))).toEqual(rest);
   s.until(() => { s.hang.shutter(0, false, 1 / 60); return s.visit && s.visit !== him; }, 20);
+});
+
+test('жница: срез на второй доле, три вязанки, сквозь пластину и неё не проходят, после ничего нет', () => {
+  const s = scene(12, 'reaper');
+  s.until(() => s.visit?.raw >= 0);
+  const v = s.visit, { plate } = v;
+  expect(v.hero.title).toBe('жница');
+  let low = 1, high = 0;
+  s.until(() => {
+    const list = s.spirits.build(), at = within(plate), thick = frameOf(plate).thick / 2;
+    // Вязанки: номера краски 85–90. Перед серединой ребра, у самого ребра не дальше его лица.
+    for (let i = 0; i < list.length; i += 12) if (list[i + 11] >= 85 && list[i + 11] <= 90) { const { z } = at(list.slice(i, i + 3)); low = Math.min(low, z); high = Math.max(high, z); }
+    expect(thick).toBeGreaterThan(0.0012);
+    return v.pos >= v.leave;
+  }, 60);
+  expect(low).toBeGreaterThan(0); expect(high).toBeLessThan(0.01);
+  const on = (kind: string) => s.heard.filter((h) => h.kind === kind).map((h) => Math.round(h.t / SIX) % 16);
+  expect(on('sickle')).toEqual([4, 4, 4]); expect(on('thud')).toEqual([12, 12, 12]);
+  const notes = s.heard.filter((h) => h.kind === 'sheaf').map((h) => (h.k as unknown as { k: number }).k);
+  expect(notes).toEqual([notes[0], notes[0] + 2, notes[0] + 4]);
+  // Вязанок уже нет, хотя она ещё идёт.
+  expect(v.sheaves.every((q: { gone: number }) => v.pos - q.gone > 1.9)).toBe(true);
+  s.until(() => s.visit !== v, 20);
+  // Ладонь посреди работы: никого и ничего.
+  s.until(() => s.visit?.pos > 50, 40);
+  s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+});
+
+test('жница и косарь: второй приходит следом чаще других', () => {
+  let near = 0, all = 0;
+  for (const seed of [3, 14, 25, 36, 47, 58, 69, 80]) {
+    const s = scene(seed, 'all'), known = new Set<unknown>(), came: string[] = [];
+    for (let i = 0; i < 60 * 45; i++) { s.frame(); for (const v of s.spirits.visits as { squad?: number; hero: { title: string } }[]) if (!v.squad && !known.has(v)) { known.add(v); came.push(v.hero.title); } }
+    came.forEach((name, i) => { const mate = { косарь: 'жница', жница: 'косарь' }[name]; if (!mate || came.slice(0, i).includes(mate) || i + 1 >= came.length) return; all++; if (came[i + 1] === mate) near++; });
+  }
+  console.log('дуэт', near, 'из', all);
+  expect(near / all).toBeGreaterThan(0.3);
 });
 
 test('трактор: пашет полосами, парит над полем, под пальцем стоит, след сходит сам', () => {

@@ -108,14 +108,14 @@ export class Edge {
 
   /** Участок не короче need ростов, не круче 35 градусов. */
   #runs() {
-    const { need, ahead } = this.hero, n = Math.ceil(this.long / GRID), grid = Array.from({ length: n }, (_, i) => this.at((i / n) * this.long)), step = this.long / n;
+    const { need, ahead, back: rear = 0.5 } = this.hero, n = Math.ceil(this.long / GRID), grid = Array.from({ length: n }, (_, i) => this.at((i / n) * this.long)), step = this.long / n;
     const flat = grid.map((p) => level(p) && this.free(p, this.walk)), runs = [], out = [];
     for (let i = 0; i < n; i++) if (flat[i] && (!flat[(i + n - 1) % n] || (i === 0 && flat.every(Boolean)))) { let k = 1; while (k < n && flat[(i + k) % n]) k++; runs.push([i, k]); }
     for (const [i, k] of runs) {
       if (k * step < need * TALL) continue;
       for (const way of [1, -1]) {
         // Позади запас на пятку, впереди всё его дело.
-        const back = TALL * 0.5, front = TALL * (ahead + 0.8);
+        const back = TALL * rear, front = TALL * (ahead + 0.8);
         for (let d = back; d <= k * step - front; d += TALL * 0.25) { const p = this.#place(way > 0 ? i * step + d : (i + k - 1) * step - d, way, ahead); if (p) out.push(p); }
       }
     }

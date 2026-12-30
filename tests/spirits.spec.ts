@@ -300,13 +300,17 @@ test('спириты: всадники скачут друг за другом, 
 });
 
 test('спириты: первая группа рано, дальше всадники раз за круг, в развитии', () => {
-  const s = scene(9, null), groups = () => s.spirits.visits.filter((v: { lead: unknown }) => v.lead).length, riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
-  const run = (part: string, round: number, sec: number, count = riders) => { s.clock.now = { way: { part, round } }; let got = 0, was = count(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = count(); if (now > was) got++; was = now; } return got; };
-  // Первая группа рано, в любой части. В счёт круга не идёт.
-  expect(run('рост', 0, 14, groups)).toBe(0);
-  expect(run('рост', 0, 40, groups)).toBe(1);
-  expect(run('развитие', 0, 60)).toBe(1);
-  expect(run('развитие', 1, 60)).toBe(1);
+  let came = 0;
+  for (const seed of [9, 2, 3, 4]) {
+    const s = scene(seed, null), groups = () => s.spirits.visits.filter((v: { lead: unknown }) => v.lead).length, riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
+    const run = (part: string, round: number, sec: number, count = riders) => { s.clock.now = { way: { part, round } }; let got = 0, was = count(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = count(); if (now > was) got++; was = now; } return got; };
+    // Первая группа рано, в любой части. В счёт круга не идёт.
+    expect(run('рост', 0, 14, groups)).toBe(0);
+    expect(run('рост', 0, 40, groups)).toBe(1);
+    // Место бывает занято машиной или сценкой: тогда круг без всадников. Но это редкость.
+    for (const round of [0, 1]) { const n = run('развитие', round, 60); expect(n).toBeLessThanOrEqual(1); came += n; }
+  }
+  expect(came).toBeGreaterThanOrEqual(6);
 });
 
 test('спириты: плотники кладут мост, прыгают на нём и уносят', () => {
@@ -423,7 +427,7 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из пяти.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 5; i++) sum += await once(run); return sum / 5; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -433,7 +437,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -629,6 +633,39 @@ test('пастух и корова: она упёрлась и стоит, ух�
   }
   const s = scene(12, 'cow');
   s.until(() => s.visit?.pos > 82, 40);
+  s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+});
+
+/** Арт с крутым наклоном: у верхних углов оба бока идут вниз. */
+const tilted = () => [[0, -0.05, 0.4, 0.8, 0.5, 22, [178, 30, 28]], [1, -0.2, -0.45, 0.5, 0.4, 28, [38, 86, 190]], [2, 0.25, -0.1, 0.3, 0.2, 40, [18, 17, 16]]].map(([id, x, y, w, h, a, rgb]) => ({ id, form: 'rect', poly: rect(x as number, y as number, w as number, h as number, a as number), rgb, a: 0 }));
+test('качели: качаются по долям, папа сел и поймал приятеля, сквозь пластины не проходят', () => {
+  type Man = Seen & { visit: { hero: { title: string } } };
+  for (const seed of [5, 12, 31]) for (const press of [false, true]) {
+    const s = scene(seed, 'seesaw', tilted());
+    s.until(() => s.spirits.visits.length === 3 && s.visit.raw >= 0);
+    const [kid, friend, dad] = s.spirits.visits, down = new Set<number>(), bodies = s.hang.body.plates;
+    expect([kid.hero.title, friend.hero.title, dad.hero.title]).toEqual(['малыш', 'приятель', 'папа']);
+    let bad = 0, high = 0, caught = 9;
+    s.until(() => {
+      for (const at of press ? [50, 100] : []) if (kid.pos > at && !down.has(at)) { down.add(at); s.spirits.press(kid.plate.id); for (let i = 0; i < 50; i++) s.frame(); s.spirits.lift(); }
+      s.frame();
+      expect([friend.pos, dad.pos]).toEqual([kid.pos, kid.pos]);
+      const men = s.spirits.people as Man[], who = (v: unknown) => men.find((m) => m.visit === v), f = who(friend), d = who(dad), top = kid.place.first;
+      for (const m of men) if (!m.behind) for (const q of bodies) if (q !== m.plate && !m.plate.under.includes(q) && touches(m, q, frameOf(q).thick)) bad++;
+      if (f && kid.pos > 97 && kid.pos < 104) high = Math.max(high, (within(kid.plate)(f.stand.foot).y - top.y) / TALL);
+      if (f && d && kid.pos > 105 && kid.pos < 111) caught = Math.min(caught, Math.hypot(...f.stand.foot.map((v, i) => v - d.stand.foot[i])) / TALL);
+      return kid.pos >= kid.end;
+    }, 60);
+    expect(bad).toBe(0); expect(high).toBeGreaterThan(0.6); expect(high).toBeLessThan(1.05); expect(caught).toBeLessThan(0.65);
+    if (press) continue;
+    const mine = s.heard.filter((h) => h.t < s.clock.when(kid.start + kid.end)).map((h) => [h.kind, Math.round(h.t / SIX - kid.start)] as const);
+    expect(mine.filter(([k]) => k === 'swing').map(([, at]) => at)).toEqual([32, 40, 48, 56, 64, 72, 80, 84]);
+    expect(mine.filter(([k]) => k === 'slam').map(([, at]) => at)).toEqual([96]);
+    expect(mine.some(([, at]) => at > 96 && at <= 104)).toBe(false);
+  }
+  const s = scene(12, 'seesaw', tilted());
+  s.until(() => s.visit?.pos > 60, 40);
   s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
   expect(s.frame()).toHaveLength(0);
 });

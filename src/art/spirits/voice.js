@@ -20,13 +20,13 @@ export class Voice {
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
    * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту,
-   * patter шаг малыша, stroll шаг папы, both шаг вдвоём, bell колокольчик коровы, bow она упёрлась, низко и тягуче, k 1 пошла, выше и короче, sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
+   * patter шаг малыша, stroll шаг папы, both шаг вдвоём, swing качели, k 1 другой конец, выше, slam папа сел, bell колокольчик коровы, bow она упёрлась, низко и тягуче, k 1 пошла, выше и короче, sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, bell: 0.2, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -49,6 +49,8 @@ export class Voice {
     else if (kind === 'patter') this.#trip(metal.tune(10, k), t);
     else if (kind === 'stroll') this.#step(metal.tune(-5, 0), t);
     else if (kind === 'both') { this.#step(metal.tune(-5, 0), t, 0.62); this.#trip(metal.tune(10, k), t); }
+    else if (kind === 'swing') this.#ring(metal.tune(5, k ? 3 : 0) * 2, t, 0.02, 0.5);
+    else if (kind === 'slam') { for (const n of [0, 3]) this.#ring(metal.tune(5, n) * 2, t, 0.009, 0.6); this.#step(metal.tune(-5, 0), t, 0.6); }
     else if (kind === 'bell') this.#ring(metal.tune(10, k + 1), t, 0.022, 0.35);
     else if (kind === 'bow') this.#bow(metal.tune(-5, k ? 2 : 0) * 2, t, long);
     else if (kind === 'seed') this.#pluck(metal.tune(5, k), t, 0.03);

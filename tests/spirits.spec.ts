@@ -431,7 +431,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -609,6 +609,13 @@ test('сеялка и комбайн: поле поднимается перед
     s.until(() => run.pos >= work.end, 40);
     const own = s.heard.filter((h) => h.kind === (kind === 'seeder' ? 'seed' : 'grain'));
     expect(own.map((h) => Math.round(h.t / SIX - run.start))).toEqual(dots.map((d) => d.t));
+    if (kind === 'seeder') {
+      // Уехала: ещё волна слева направо, по одной ноте на шестнадцатую, потом след сходит.
+      s.until(() => run.pos >= work.end + 20, 5);
+      const wave = s.heard.filter((h) => h.kind === 'sprout').map((h) => Math.round(h.t / SIX - run.start - work.end));
+      expect(wave.length).toBeGreaterThan(6); expect(wave[0]).toBe(4); expect(wave.at(-1)).toBeLessThan(20);
+      expect(new Set(wave).size).toBe(wave.length);
+    }
     // Сеялка оставляет след, за комбайном гладко.
     expect(s.frame().length > 0).toBe(kind === 'seeder');
     if (kind === 'harvester') expect(new Set(own.map((h) => h.k)).size).toBeGreaterThan(3);

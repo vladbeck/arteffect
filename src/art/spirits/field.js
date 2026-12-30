@@ -82,6 +82,9 @@ export function plough(field, dice, kind = 'tractor') {
   return { kind, field, lanes, unit, wide, end: at - TURN, all: n };
 }
 
+/** Сколько после отъезда след ещё держится целиком. */
+export const stay = (kind) => (kind === 'seeder' ? TURN + BAR : 0);
+
 /** Где машина: u, w, куда едет (угол в осях полос), номер полосы. */
 export function where({ lanes }, pos) {
   const i = Math.max(0, lanes.findLastIndex((v) => v.at <= pos)), v = lanes[i], t = pos - v.at, mid = (v.a + v.b) / 2, way = v.dir > 0 ? 0 : Math.PI;
@@ -93,7 +96,7 @@ export function where({ lanes }, pos) {
 }
 
 /**
- * Бугорки: { t: шаг, x, y, k: ступень ноты }. Там, где машина окажется в миг щелчка: сеялка их кладёт, комбайн собирает.
+ * Бугорки: { t: шаг, x, y, k: ступень ноты, box: окошко сеялки, again: когда подпрыгнет в конце }. Там, где машина окажется в миг щелчка: сеялка их кладёт, комбайн собирает.
  * beat(t): место щелчка в петле или -1. Ряд зависит от него, поэтому узор повторяется вместе с петлёй.
  */
 export function seeds(work, beat, dice) {
@@ -103,11 +106,13 @@ export function seeds(work, beat, dice) {
     for (let t = Math.ceil(v.at); t <= v.at + v.run; t++) {
       const g = beat(t);
       if (g < 0) continue;
-      const u = mix(v.from, v.to, (t - v.at) / v.run) + v.dir * off * unit, w = (v.a + v.b) / 2 + ROWS[luck[g % 32]] * unit, [x, y] = field.at(u, w);
+      const row = luck[g % 32], u = mix(v.from, v.to, (t - v.at) / v.run) + v.dir * off * unit, w = (v.a + v.b) / 2 + ROWS[row] * unit, [x, y] = field.at(u, w);
       if (!inside(field.plate.poly, x, y, EDGE)) continue;
       const h = (w - low) / (high - low);
-      out.push({ t, x, y, w, k: Math.round((up > 0 ? h : 1 - h) * 6) });
+      out.push({ t, x, y, w, box: v.dir > 0 ? row : ROWS.length - 1 - row, k: Math.round((up > 0 ? h : 1 - h) * 6) });
     }
   });
+  // Уехала сеялка: волна слева направо, такт с сильной доли.
+  if (kind === 'seeder') [...out].sort((a, b) => a.x - b.x).forEach((d, i, all) => { d.again = work.end + TURN + Math.floor((i * BAR) / all.length); });
   return out;
 }

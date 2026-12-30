@@ -1,7 +1,7 @@
 // Техника на поле: когда приезжает, как отвечает игроку, когда сходит след. Рисует tractor.js, путь считает field.js.
 import { DEPTH } from '../space.js';
 import { SIX, clicks } from '../score.js';
-import { fields, plough, seeds, where } from './field.js';
+import { fields, plough, seeds, stay, where } from './field.js';
 import { ROOF, drawMachine, paint } from './machines.js';
 
 const BAR = 16, FADE = 2 * BAR, AHEAD = 0.2, FLEE = 0.3, HOLD = 0.3, REST = 2 * BAR;
@@ -89,7 +89,7 @@ export class Farm {
     // Верхние пластины не опускаются ниже крыши. Заранее и плавно.
     v.plate.roof = ROOF * clamp(Math.min((raw + 12) / 12, v.pos < v.work.end ? 1 : 1 - (v.pos - v.work.end) / 8), 0, 1);
     this.#sing(v, now);
-    if (v.pos >= v.work.end + (v.kind === 'harvester' ? 8 : FADE)) { this.drop(); this.rest = now + REST; }
+    if (v.pos >= v.work.end + stay(v.kind) + (v.kind === 'harvester' ? 8 : FADE)) { this.drop(); this.rest = now + REST; }
   }
 
   #sing(v, now) {
@@ -102,6 +102,8 @@ export class Farm {
     // Бугорки: сеялка щёлкает, комбайн играет.
     const { dots } = v.work;
     while (dots && v.stop === null && v.pos >= -v.lead && dots[v.dot] && dots[v.dot].t - v.pos <= AHEAD / SIX) { const d = dots[v.dot++]; this.#play(v.kind === 'seeder' ? 'seed' : 'grain', v.start + v.offset + d.t, d.k); }
+    // Волна в конце: одна нота на шестнадцатую.
+    if (v.kind === 'seeder' && v.pos > v.work.end - 2) { v.wave ??= [...new Map(dots.map((d) => [d.again, d])).values()].sort((a, b) => a.again - b.again); while (v.wave[0] && v.wave[0].again - v.pos <= AHEAD / SIX) { const d = v.wave.shift(); this.#play('sprout', v.start + v.offset + d.again, d.k); } }
     const next = v.kind === 'tractor' ? v.work.lanes[v.lane + 1] : null;
     if (next && v.stop === null && next.at - 4 - v.pos <= AHEAD / SIX) { v.lane++; this.#play('turn', v.start + v.offset + next.at - 4, Math.min(v.lane, 6)); }
   }
@@ -123,13 +125,13 @@ export class Farm {
     const v = this.run;
     this.shown = null; out.field = v && v.pos >= -v.lead ? v.plate : null;
     if (!v || v.pos < -v.lead) return;
-    const eighth = (((this.sound.step % 2) + 2) % 2) * SIX, left = 1 - v.flee, trace = left * clamp(1 - (v.pos - v.work.end) / FADE, 0, 1);
+    const eighth = (((this.sound.step % 2) + 2) % 2) * SIX, left = 1 - v.flee, trace = left * clamp(1 - (v.pos - v.work.end - stay(v.kind)) / FADE, 0, 1);
     this.shown = drawMachine(out, { work: v.work, pos: v.pos, hop: Math.min(1, Math.exp(-eighth / 0.05) * (v.stop === null ? 1 : 0.5) + v.kick), show: left, trace, colors: v.colors, turn });
   }
 
   get note() {
     const v = this.run;
     if (!v) return `техника: ${this.why || 'ждёт своей части'}`;
-    return `${NAMES[v.kind]} ${(v.pos / BAR).toFixed(1)} из ${(v.work.end / BAR).toFixed(1)}, полос ${v.work.lanes.length} из ${v.work.all}${v.stop !== null ? ', стоит' : ''}${v.fled ? ', уходит' : v.pos >= v.work.end ? ', след сходит' : `, полоса ${where(v.work, Math.max(0, v.pos)).i + 1}`}`;
+    return `${NAMES[v.kind]} ${(v.pos / BAR).toFixed(1)} из ${(v.work.end / BAR).toFixed(1)}, полос ${v.work.lanes.length} из ${v.work.all}${v.stop !== null ? ', стоит' : ''}${v.fled ? ', уходит' : v.pos >= v.work.end ? (v.pos < v.work.end + stay(v.kind) ? ', волна' : ', след сходит') : `, полоса ${where(v.work, Math.max(0, v.pos)).i + 1}`}`;
   }
 }

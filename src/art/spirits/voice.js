@@ -4,7 +4,7 @@ const MOST = 3;
 /** Нижняя ступень металла у каждой формы, как в metal.js. */
 const BASE = { tri: 10, rect: -5, strip: 5, line: 5, circle: -2, half: -2 };
 /** Тихая подкладка уступает последнее место ударам в долю. */
-const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor', 'seed']);
+const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor']);
 
 export class Voice {
   onPlay = null;
@@ -20,13 +20,13 @@ export class Voice {
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
    * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту,
-   * motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, grain комбайн его собрал. long: секунды.
+   * motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, seed: 0.04, grain: 0.22 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -43,7 +43,8 @@ export class Voice {
     else if (kind === 'gallop') this.#gallop(metal.tune(-5, 0), t, long);
     else if (kind === 'motor') this.#wood(metal.tune(-5, 0), t, k ? 0.016 : 0.024);
     else if (kind === 'turn') this.#ring(metal.tune(5, k), t, 0.018, 0.4);
-    else if (kind === 'seed') this.#noise(t, 0.05, 5200, 2.5, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.03, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.04); });
+    else if (kind === 'seed') this.#pluck(metal.tune(5, k), t, 0.03);
+    else if (kind === 'sprout') this.#pluck(metal.tune(5, k), t, 0.02);
     else if (kind === 'grain') this.#ring(metal.tune(5, k) * 2, t, 0.024, 0.5);
     else if (kind === 'hum') this.#hum(metal.tune(-5, 0), t, long);
     else this.#tone(metal.tune(5, 1), t, long);
@@ -74,6 +75,11 @@ export class Voice {
     // Сам стук: его слышно и на динамике телефона. Длиннее, а не громче.
     for (const [ratio, k] of [[4, 0.55], [6, 0.3]]) this.#osc(f * ratio, t, 0.14, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level * k, t + 0.003); g.exponentialRampToValueAtTime(0.0001, end); });
     this.#noise(t, 0.09, 1700, 1.1, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level * 1.7, t + 0.003); g.exponentialRampToValueAtTime(0.0001, t + 0.085); });
+  }
+  /** Глухой щипок: нота короткая, без звона. */
+  #pluck(f, t, level) {
+    for (const [ratio, k, sec] of [[1, 1, 0.24], [2, 0.45, 0.14], [3, 0.16, 0.07]]) this.#osc(f * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level * k, t + 0.004); g.exponentialRampToValueAtTime(0.0001, end); });
+    this.#noise(t, 0.03, 1500, 1.2, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level * 0.8, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.025); });
   }
   /** Металл тянется, искры шестнадцатыми еле щёлкают. */
   #grind(f, t, long) {

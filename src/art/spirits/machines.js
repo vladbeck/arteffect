@@ -26,6 +26,9 @@ const PARTS = {
     ...part('reel', 1, ...[0, 1, 2, 3].map((i) => [0.4 + i * 0.05, -0.46, 0.418 + i * 0.05, 0.46])), ...part('body', 1, [-0.5, -0.23, 0.22, 0.23]), ...part('cab', 2, [0.02, -0.17, 0.22, 0.17]), ...part('trim', 2, [-0.44, -0.15, -0.28, 0.15], [[-0.133, 0.187], [-0.065, 0.204], [-0.147, 0.533], [-0.215, 0.516]]),
   ],
 };
+const BOX = PARTS.seeder.findIndex((p) => p.kind === 'box');
+/** Окошко ныряет к полю в миг, когда кладёт бугорок. */
+const dip = ({ dots }, pos, n) => Math.max(0, ...dots.filter((d) => d.box === n && pos >= d.t - 0.5 && pos < d.t + 3).map((d) => (pos < d.t ? (pos - d.t + 0.5) * 2 : 1 - (pos - d.t) / 3))) * 0.009;
 /** Соседние цвета не повторяются. Слился с пластиной: следующий из набора. */
 const PAINT = { wheel: [black, red, PAPER], hood: [ochre, red, blue], cab: [PAPER, ochre], bar: [blue, red, ochre], body: [green, blue, red] }, FIXED = { trim: black, reel: black, box: PAPER };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -55,7 +58,7 @@ export function drawMachine(out, { work, pos, hop, show, trace, colors, turn }) 
   if (show <= 0 || pos < 0 || pos >= work.end) return null;
   const at = where(work, pos), c = Math.cos(at.turn) * unit, s = Math.sin(at.turn) * unit, drop = hop * HOP;
   // Сначала всё, что видно: остальное за краем.
-  const spin = (3 - (Math.floor(pos) % 4)) * 0.0125, parts = PARTS[work.kind].map((p, i) => ({ ...p, i, h: Math.max(0, (LOW + p.layer * STEP - drop)) * show + GROUND, cut: p.poly.map(([a, y]) => { const x = p.kind === 'reel' ? a + spin : a; return field.at(at.u + x * c - y * s, at.w + x * s + y * c); }) }));
+  const spin = (3 - (Math.floor(pos) % 4)) * 0.0125, parts = PARTS[work.kind].map((p, i) => ({ ...p, i, h: Math.max(0, LOW + p.layer * STEP - drop - (p.kind === 'box' ? dip(work, pos, i - BOX) : 0)) * show + GROUND, cut: p.poly.map(([a, y]) => { const x = p.kind === 'reel' ? a + spin : a; return field.at(at.u + x * c - y * s, at.w + x * s + y * c); }) }));
   if (light && out.sheet < 1) shadow(out, parts, light, P, point, f.N, SHADE * show * (1 - out.sheet), plate);
   let seen = 0;
   for (const p of parts) {
@@ -115,13 +118,26 @@ function rise(work, pos, w) {
   return t * t * (3 - 2 * t);
 }
 
+/** Кольцо от бугорка по полю, не дальше края пластины. */
+function ripple(out, d, age, force, rgb, f, point, P) {
+  const far = R * (1.2 + 4.2 * (1 - (1 - age) ** 2)), thin = R * 0.55, a = force * (1 - age), h = GROUND + RIDGE + 0.0001;
+  for (let i = 0; i < 16; i++) {
+    const [c, s, x, y] = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8), Math.cos(((i + 1) * Math.PI) / 8), Math.sin(((i + 1) * Math.PI) / 8)], at = (p, q, r) => [d.x + p * r, d.y + q * r];
+    const cut = clip([at(c, s, far - thin), at(c, s, far), at(x, y, far), at(x, y, far - thin)], P);
+    for (let k = 1; k < cut.length - 1; k++) for (const [u, v] of [cut[0], cut[k], cut[k + 1]]) out.wash(point(u, v, h), f.N, rgb, [u * TOOTH, v * TOOTH], a);
+  }
+}
+
 /** Бугорки: краска пластины вдвое темнее, на тёмной светлее. Грани ловят свет. */
 function bumps(out, work, pos, trace, f, light, point) {
   const { plate } = work.field, { dark, pale } = tone(plate.color), sun = light ? [light.x, light.y].map((v) => v / Math.hypot(light.x, light.y)) : [0, 0];
   for (const d of work.dots) {
-    const size = R * trace * (work.kind === 'seeder' ? clamp((pos - d.t) * 1.5, 0, 1) : pos >= d.t ? 0 : rise(work, pos, d.w));
+    const sown = work.kind === 'seeder', after = pos - d.t, hop = sown && pos >= d.again ? Math.max(0, 1 - (pos - d.again) / 3) : 0;
+    // Выскакивает крупнее и садится.
+    const size = R * trace * (sown ? clamp(after * 2, 0, 1) * (1 + 0.55 * Math.max(0, 1 - Math.max(0, after - 0.5) / 2.5) + 0.45 * hop) : pos >= d.t ? 0 : rise(work, pos, d.w));
+    if (sown) for (const [age, force] of [[after / 6, 0.56], [(pos - d.again) / 5, 0.42]]) if (age > 0 && age < 1) ripple(out, d, age, force * trace, dark ? pale : [0, 0, 0], f, point, work.field.plate.poly);
     if (size <= 0) continue;
-    const base = GROUND + RIDGE + 0.0001;
+    const base = GROUND + RIDGE + 0.0002 + hop * 0.002;
     for (let i = 0; i < 8; i++) {
       const [a, b, m] = [i, i + 1, i + 0.5].map((k) => (k * Math.PI) / 4), to = Math.cos(m) * sun[0] + Math.sin(m) * sun[1], force = clamp((dark ? 0.76 - to * 0.16 : 0.5 + to * 0.16), 0, 1);
       for (const [x, y, h] of [[0, 0, 0.0008], [Math.cos(a), Math.sin(a), 0], [Math.cos(b), Math.sin(b), 0]]) out.wash(point(d.x + x * size, d.y + y * size, base + h), f.N, dark ? pale : [0, 0, 0], [(d.x + x * size) * TOOTH, (d.y + y * size) * TOOTH], force);

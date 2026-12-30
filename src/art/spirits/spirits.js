@@ -59,17 +59,17 @@ export class Spirits {
   step(dt, { hang, lens, busy, fps }) {
     if (hang !== this.#hang) this.#begin(hang);
     if (!hang.view) return;
-    const now = this.sound.step, gone = hang.stage !== 'hang' || hang.fold > 0 || hang.lay > 0;
+    const now = this.sound.step, gone = hang.stage !== 'hang' || hang.fold > 0;
     this.#slow = fps < SLOW ? this.#slow + dt : 0;
-    // Пауза только после ладони и листа. Раскрытие арта её не начинает.
-    if (hang.fold > 0 || hang.lay > 0) this.#next = Math.max(this.#next, now + QUIET);
+    // Пауза только после ладони. Раскрытие арта её не начинает.
+    if (hang.fold > 0) this.#next = Math.max(this.#next, now + QUIET);
     if (gone) { if (hang.stage !== 'hang') this.visits = []; else this.#flee(); }
     if (!this.on) this.#flee();
     // Места не меняются, пока арт висит. Понемногу за кадр, чтобы не было рывка.
     if (hang.stage === 'hang' && this.#left.length) { const [plate, hero] = this.#left.pop(); if (hero === 'plane') this.#squads.plane.push(...rows(new Edge(plate, hang.body, TEAM[0]))); else if (hero === 'riders') this.#squads.riders.push(...rides(new Edge(plate, hang.body, RIDER))); else if (hero === 'carpenters') this.#squads.carpenters.push(...bridges(new Edge(plate, hang.body, CREW[0]))); else this.#places.push(...new Edge(plate, hang.body, hero).places()); }
     this.visits = this.visits.filter((v) => this.#live(v, dt, now));
     const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.soon ? 1 : FIRST), part = this.sound.now?.way.part, most = Math.min(this.most, part === 'вступление' || part === 'возврат' || crowd || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, CROWD - crowd);
-    this.#why = gone ? 'арт сложен, лежит или раскрывается' : !this.on ? 'спрятаны' : this.#left.length ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
+    this.#why = gone ? 'арт сложен или раскрывается' : !this.on ? 'спрятаны' : this.#left.length ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
     if (!this.#why && !(this.#due(now, part, crowd) && this.#call(lens, now, alone))) {
       if (alone >= most || !this.heroes.length) this.#why = this.heroes.length ? 'больше пока нельзя' : this.#blind && !crowd ? 'места есть, но не в кадре' : 'ждёт группу'; else if (now >= this.#next) this.#invite(lens, now, part);
     }
@@ -328,7 +328,7 @@ export class Spirits {
 
   /** Треугольники для View3d.spirits, после Hang.pose. */
   build() {
-    this.#draw.clear(); this.people = [];
+    this.#draw.clear(); this.people = []; this.#draw.sheet = this.#hang ? smooth(this.#hang.lay) : 0;
     for (const v of this.visits) if (v.raw >= 0) this.#show(v);
     return this.#draw.list;
   }

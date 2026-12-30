@@ -28,7 +28,7 @@ export function bridges(edge) {
     let ok = true;
     for (let q = SPOT[2]; ok && q <= -0.3; q += 0.2) { const p = at(q); ok = Math.abs(nearest(p.up - from.up)) < 0.02 && edge.free(p, ROOM); }
     if (!ok) continue;
-    const o = edge.at(c.s), put = (q, y) => [o.x + (t[0] * q + n[0] * y) * TALL, o.y + (t[1] * q + n[1] * y) * TALL], a = put(-LAP, 0);
+    const o = edge.at(c.s), put = (q, y) => [o.x + (t[0] * q + n[0] * y) * TALL, o.y + (t[1] * q + n[1] * y) * TALL], inner = put(-LAP, 0), tip = put(-0.04, 0);
     let best = null;
     for (const other of body.plates) {
       if (other === plate || Math.abs(other.layer - plate.layer) > 2) continue;
@@ -37,7 +37,9 @@ export function bridges(edge) {
         const [x1, y1] = P[(i + 1) % P.length], long = Math.hypot(x1 - x0, y1 - y0), up = Math.atan2(x0 - x1, y1 - y0);
         if (long < 1e-6 || Math.abs(nearest(up - Math.PI / 2)) > REST) return;
         for (let d = Math.min(long / 2, TALL * 0.1); d < long; d += TALL * 0.15) {
-          const b = [x0 + ((x1 - x0) * d) / long, y0 + ((y1 - y0) * d) / long], v = [b[0] - a[0], b[1] - a[1]], size = Math.hypot(...v) / TALL;
+          const b = [x0 + ((x1 - x0) * d) / long, y0 + ((y1 - y0) * d) / long];
+          // Идёт ниже своего ребра: опирается на самый угол, иначе прошёл бы сквозь пластину.
+          const a = (b[0] - o.x) * n[0] + (b[1] - o.y) * n[1] < 0 ? tip : inner, v = [b[0] - a[0], b[1] - a[1]], size = Math.hypot(...v) / TALL;
           if (size < 1.6 || size > 4.6 || v[0] * dir <= 0 || Math.abs(Math.atan2(v[1], Math.abs(v[0]))) > STEEP || (best && size >= best.size)) continue;
           const e = [v[0] / size, v[1] / size], m = [-e[1] * dir, e[0] * dir], on = (q, y) => [a[0] + e[0] * q + m[0] * y, a[1] + e[1] * q + m[1] * y];
           // Конец лежит на пластине, а не проходит сквозь неё, и под серединой пусто, даже когда мост прогнулся, а пластину прижали.

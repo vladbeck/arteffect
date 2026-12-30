@@ -6,6 +6,8 @@ import { TALL, inside } from './edges.js';
 
 /** Чуть ближе к зрителю каждая следующая деталь: порядок как в списке. */
 const LAYER = 0.0003, TOOTH = 22, SHADE = 0.34, FALL = TALL * 0.35;
+/** Белое на белом листе: на тон темнее бумаги. */
+const WHITE = [196, 191, 180];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const add = (p, a, k, b = a, l = 0) => [p[0] + a[0] * k + b[0] * l, p[1] + a[1] * k + b[1] * l, p[2] + a[2] * k + b[2] * l];
 
@@ -33,8 +35,10 @@ export function stance(f, { x, y, up, down = 0, back = 0 }, size = 1) {
 
 export class Draw {
   list = [];
+  /** 0 в мире, 1 на белом листе: своя бумага темнее, теней нет. */
+  sheet = 0;
   clear() { this.list.length = 0; }
-  #put(v, n, c, m) { this.list.push(v[0], v[1], v[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, m[0], m[1], m[2]); }
+  #put(v, n, c, m) { if (c === PAPER && this.sheet) c = c.map((a, i) => a + (WHITE[i] - a) * this.sheet); this.list.push(v[0], v[1], v[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, m[0], m[1], m[2]); }
   /** Выпуклый контур. marks: рисунок краски, id: своё место в нём. */
   shape(pts, n, rgb, marks, id) {
     for (let i = 1; i < pts.length - 1; i++) for (const k of [0, i, i + 1]) this.#put(pts[k], n, rgb, [marks[k][0] * TALL * TOOTH, marks[k][1] * TALL * TOOTH, id]);
@@ -70,6 +74,8 @@ export class Draw {
 
   /** Одна мягкая тень на ближайшую пластину позади. plates: ниже этой, сверху вниз. */
   shadow(stand, plates, turn, force) {
+    force *= 1 - this.sheet;
+    if (force <= 0) return;
     const sun = [0, 3, 6].map((k) => dot(turn.slice(k, k + 3), SUN)), mid = add(stand.foot, stand.U, 0.5);
     for (const q of plates) {
       const f = frameOf(q), N = f.N, top = add(q.front[0], N, 0.0015), down = dot(N, sun);

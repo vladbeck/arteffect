@@ -156,12 +156,19 @@ test('спириты: ладонь, лист, нажатие, меню и мед
   for (let i = 0; i < 16 * 60; i++) { s.frame(); expect(s.visit).toBeNull(); }
   s.until(mowing, 20);
 
-  // Лист: уходит раньше, чем картина легла.
-  const down = lookAt(0, -1.4);
-  for (let i = 0; i < 80; i++) s.frame(down);
+  // Лист: остаётся, дело не сбивается, теней нет.
+  const down = lookAt(0, -1.4), him = s.visit, was = him.pos, shades = (list: number[]) => list.filter((v, k) => k % 12 === 11 && v === -1).length;
+  expect(shades(s.frame())).toBeGreaterThan(0);
+  for (let i = 0; i < 90; i++) s.frame(down);
   expect(s.hang.lay).toBe(1);
+  expect(s.visit).toBe(him);
+  expect(him.pos - was).toBeGreaterThan(8);
+  expect(shades(s.frame(down))).toBe(0);
+  // И на лист приходят новые.
+  s.until(() => s.visit && s.visit !== him, 40, down);
+  // Подняли, открыли меню: кто был, доделал и ушёл.
+  for (let i = 0; i < 40 * 60 && s.visit; i++) s.frame(undefined, true);
   expect(s.visit).toBeNull();
-  expect(s.frame(down)).toHaveLength(0);
 
   // Меню открыто или кадров мало: никто не приходит.
   for (let i = 0; i < 25 * 60; i++) { s.frame(undefined, true); expect(s.visit).toBeNull(); }
@@ -354,6 +361,12 @@ test('спириты: мост между пластинами со снимка
   s.until(() => s.spirits.visits.length > 0);
   const [lead] = s.spirits.visits;
   expect([lead.plate.id, lead.other.id].sort()).toEqual([3, 4]);
+  // Лежащий мост не проходит сквозь пластину, с которой его кладут.
+  s.until(() => lead.pos > 60);
+  for (let i = 0; i <= 40; i++) {
+    const { a, b } = lead.job.now, at = within(lead.plate)(a.map((v: number, k: number) => v + ((b[k] - v) * i) / 40)) as unknown as { x: number; y: number };
+    expect(inside(lead.plate.poly, at.x, at.y, TALL * 0.1)).toBe(false);
+  }
   // Телефон смотрит в сторону: места есть, но никто не приходит.
   const away = scene(5, 'carpenters', plates()), eye = lookAt(1.2, 0);
   for (let i = 0; i < 600; i++) away.frame(eye);
@@ -491,6 +504,23 @@ test('спириты в игре: меню прячет и зовёт, выбо�
   await lines.nth(1).click();
   await until(page, 'a.spirits.visits.length > 0');
   expect(await page.evaluate(() => localStorage.getItem('arteffect-alone'))).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('спириты в игре: на белом листе остаются', async ({ page }) => {
+  const errors = await open(page, '&spirits=mower', ['look', 'menu', 'close']);
+  await until(page, 'a.spirits.visits[0]?.raw >= 28');
+  await page.mouse.move(368, 770);
+  await page.mouse.down();
+  await page.mouse.move(368, 20, { steps: 12 });
+  await page.mouse.up();
+  await page.mouse.move(368, 770);
+  await page.mouse.down();
+  await page.mouse.move(368, 20, { steps: 12 });
+  await page.mouse.up();
+  await until(page, 'a.hang.lay === 1 && a.spirits.visits[0]?.raw >= 41');
+  await page.screenshot({ path: 'test-results/shots/9-sheet.png' });
+  expect(await get(page, (a) => a.spirits!.visits.length)).toBe(1);
   expect(errors).toEqual([]);
 });
 

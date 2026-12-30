@@ -7,12 +7,12 @@ const { red, ochre, black, blue, lemon, green, pink } = PIGMENTS;
  * Деталь: полоса [x0, y0, x1, y1] шириной wide, круг round в первой точке или треугольник tri по трём точкам.
  * at: на какой высоте смотреть, что у неё за спиной. like: того же цвета, что другая. own: вода. still: не приседает вместе с ним.
  */
-const LEGS = { back: [-0.05, 0.36, -0.13, -0.03], front: [0.05, 0.36, 0.13, -0.03] };
-const legs = (color, wide = 0.1) => [{ name: 'back', wide, color, at: 0.2 }, { name: 'front', wide, color, at: 0.2 }];
-const halves = (a, b, wide = 0.15) => [{ name: 'left', wide, color: a, at: 0.57 }, { name: 'right', wide, color: b, at: 0.57, unlike: 'left' }];
-const BODY = { left: [-0.075, 0.34, -0.075, 0.8], right: [0.075, 0.34, 0.075, 0.8], head: [0, 0.9] };
+export const LEGS = { back: [-0.05, 0.36, -0.13, -0.03], front: [0.05, 0.36, 0.13, -0.03] };
+export const legs = (color, wide = 0.1) => [{ name: 'back', wide, color, at: 0.2 }, { name: 'front', wide, color, at: 0.2 }];
+export const halves = (a, b, wide = 0.15) => [{ name: 'left', wide, color: a, at: 0.57 }, { name: 'right', wide, color: b, at: 0.57, unlike: 'left' }];
+export const BODY = { left: [-0.075, 0.34, -0.075, 0.8], right: [0.075, 0.34, 0.075, 0.8], head: [0, 0.9] };
 /** Ноша в дороге: стоит, ноги вместе, ноги врозь. На углу ступни в одной точке. */
-const gait = (name, load) => ({
+export const gait = (name, load) => ({
   [`${name}stand`]: { ...LEGS, ...load },
   [`${name}pass`]: { ...load, back: [-0.05, 0.36, -0.03, -0.03], front: [0.05, 0.36, 0.04, -0.03] },
   [`${name}stride`]: { ...load, back: [-0.04, 0.36, -0.19, -0.02], front: [0.04, 0.36, 0.19, -0.02] },

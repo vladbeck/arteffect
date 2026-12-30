@@ -413,15 +413,17 @@ test('спириты в игре: косарь приходит, косит и �
 
   // Тише касания примерно на 10 дБ.
   const db = await page.evaluate(async () => {
-    const { sound, spirits } = (window as any).sup, peak = async (run: (s: any, v: any) => void) => {
+    const { sound, spirits } = (window as any).sup, once = async (run: (s: any, v: any) => void) => {
       const ctx = new OfflineAudioContext(2, 48000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 98 * ({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k * 98;
       run(s, v);
       const d = (await ctx.startRendering()).getChannelData(0);
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
+    // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из пяти.
+    const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 5; i++) sum += await once(run); return sum / 5; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -431,7 +433,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -567,6 +569,56 @@ test('жница: срез на второй доле, три вязанки, с
   s.until(() => s.visit !== v, 20);
   // Ладонь посреди работы: никого и ничего.
   s.until(() => s.visit?.pos > 50, 40);
+  s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+});
+
+test('малыш и папа: малыш замирает у угла, через угол идут вдвоём, сквозь пластины не проходят', () => {
+  type Man = Seen & { visit: { hero: { title: string }; pos: number; keys: { at: number; pose: string }[] } };
+  for (const seed of [5, 12, 31]) for (const press of [false, true]) {
+    const s = scene(seed, 'child');
+    s.until(() => s.spirits.visits.length === 2 && s.visit.raw >= 0);
+    const [dad, kid] = s.spirits.visits, bodies = s.hang.body.plates, down = new Set<number>();
+    expect([dad.hero.title, kid.hero.title]).toEqual(['папа', 'малыш']);
+    let far = 0, still = 0, was = '', corner = false, bad = 0;
+    s.until(() => {
+      // Нажали посреди дороги вдвоём и пока малыш бежит: оба ждут и не расходятся.
+      for (const at of press ? [10, 84] : []) if (dad.pos > at && !down.has(at)) { down.add(at); s.spirits.press(dad.plate.id); for (let i = 0; i < 50; i++) s.frame(); s.spirits.lift(); }
+      s.frame();
+      expect(dad.pos).toBe(kid.pos);
+      const men = s.spirits.people as Man[], a = men.find((m) => m.visit.hero === dad.hero), b = men.find((m) => m.visit.hero === kid.hero);
+      for (const m of men) if (!m.behind) for (const q of bodies) if (q !== m.plate && !m.plate.under.includes(q) && touches(m, q, frameOf(q).thick)) bad++;
+      if (b && kid.pos >= 32.6 && kid.pos < 47.9 && !kid.crouch) { const now = b.stand.foot.map((v) => v.toFixed(2)).join(); if (was && now !== was) still++; was = now; }
+      if (a && b && dad.pos > 74 && dad.pos < dad.end - 5) far = Math.max(far, Math.abs(Math.hypot(...a.stand.foot.map((v, i) => v - b.stand.foot[i])) / TALL - 0.84 + 0.14 * dad.crouch));
+      corner ||= dad.keys.some((k: { at: number; pose: string }) => k.pose === 'up corner' && k.at < dad.pos);
+      return dad.pos >= dad.end;
+    }, 60);
+    expect(bad).toBe(0); expect(corner).toBe(true); expect(far).toBeLessThan(0.12); expect(still).toBeLessThan(40);
+    if (!press) {
+      const steps = (kind: string) => s.heard.filter((h) => h.kind === kind && h.t < s.clock.when(dad.start + dad.end)).map((h) => Math.round(h.t / SIX - dad.start));
+      expect(steps('patter')).toHaveLength(20); expect(steps('patter').some((v) => v >= 32)).toBe(false);
+      expect(steps('stroll').every((v) => v % 2 === 0 && v < 54)).toBe(true); expect(steps('both').length).toBeGreaterThan(3);
+    }
+  }
+});
+
+test('малыш и папа: после первой группы, рядом один человек, без группы и техники, под ладонью уходят', () => {
+  let came = 0;
+  for (const seed of [3, 14, 25]) {
+    const s = scene(seed, 'all');
+    let on = false;
+    for (let i = 0; i < 60 * 100; i++) {
+      s.frame();
+      const pair = s.spirits.visits.filter((v: { scene?: boolean }) => v.scene), rest = s.spirits.visits.filter((v: { scene?: boolean }) => !v.scene) as { squad?: number }[];
+      if (pair.length && !on) came++;
+      on = !!pair.length;
+      if (!on) continue;
+      expect(rest.length).toBeLessThan(2); expect(rest.some((v) => v.squad)).toBe(false); expect(s.spirits.farm.busy).toBeFalsy();
+    }
+  }
+  expect(came).toBeGreaterThan(1);
+  const s = scene(12, 'child');
+  s.until(() => s.visit?.pos > 80, 40);
   s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
   expect(s.frame()).toHaveLength(0);
 });

@@ -4,7 +4,7 @@ const MOST = 3;
 /** Нижняя ступень металла у каждой формы, как в metal.js. */
 const BASE = { tri: 10, rect: -5, strip: 5, line: 5, circle: -2, half: -2 };
 /** Тихая подкладка уступает последнее место ударам в долю. */
-const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor']);
+const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor', 'patter', 'stroll']);
 
 export class Voice {
   onPlay = null;
@@ -20,13 +20,13 @@ export class Voice {
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
    * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту,
-   * sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
+   * patter шаг малыша, stroll шаг папы, both шаг вдвоём, sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -46,6 +46,9 @@ export class Voice {
     else if (kind === 'sickle') { this.#ring(metal.tune(10, k + 2), t, 0.018, 0.15); this.#noise(t, 0.05, 6800, 1.6, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.035, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.045); }); }
     else if (kind === 'thud') { this.#pluck(metal.tune(-5, 0), t, 0.02); this.#pluck(metal.tune(-5, 0) * 4, t, 0.012); }
     else if (kind === 'sheaf') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.01, 0.9); this.#ring(f * (f < 220 ? 4 : 2), t, 0.013, 0.8); }
+    else if (kind === 'patter') this.#pluck(metal.tune(10, k), t, 0.016);
+    else if (kind === 'stroll') { this.#pluck(metal.tune(-5, 0), t, 0.016); this.#pluck(metal.tune(-5, 0) * 4, t, 0.01); }
+    else if (kind === 'both') { this.#pluck(metal.tune(-5, 0), t, 0.016); this.#pluck(metal.tune(10, k), t, 0.016); }
     else if (kind === 'seed') this.#pluck(metal.tune(5, k), t, 0.03);
     else if (kind === 'sprout') this.#pluck(metal.tune(5, k), t, 0.02);
     else if (kind === 'grain') this.#ring(metal.tune(5, k) * 2, t, 0.024, 0.5);

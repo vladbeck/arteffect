@@ -55,11 +55,13 @@ export class Sound {
     room.buffer = ir; room.connect(master);
     this.touch = this.#gain(1, master, this.#gain(0.5, room));
     // out: включение и конец. duck: приседает под пульсом. tone: общий свет, открывается на пути.
-    this.out = this.#gain(0, master);
+    // back: выключатель музыки в меню. Касания и жители идут мимо него.
+    this.back = [master, room].map((to) => this.#gain(1, to));
+    this.out = this.#gain(0, this.back[0]);
     this.kick = this.#gain(0.21, this.out);
     this.duck = this.#gain(1, this.out);
     this.tone = this.#low(3000, 0.4, this.duck);
-    this.wetOut = this.#gain(0, room);
+    this.wetOut = this.#gain(0, this.back[1]);
     this.wet = this.#gain(1, this.wetOut);
     const echo = c.createDelay(1), dull = this.#low(5200, 0.5, this.tone);
     echo.delayTime.value = SIX * 3;
@@ -104,6 +106,8 @@ export class Sound {
   timeOf(step) { return this.#anchor + step * SIX; }
   /** Часы для спиритов: сейчас, слышимый шаг и когда звучит целый шаг, со свингом. */
   get time() { return this.#time; }
+  /** Насколько слышимое отстаёт от часов звуковой карты, секунды. У беспроводных наушников бывает четверть секунды. */
+  get late() { return this.ctx.outputLatency || 0; }
   get step() { return (this.#time - (this.ctx.outputLatency || 0) - this.#anchor) / SIX; }
   when(step) { return this.timeOf(step) + (step % 2 ? (this.form?.swing ?? 0) * SIX : 0); }
 
@@ -124,6 +128,10 @@ export class Sound {
     this.#drone = [];
   }
   /** Музыка уходит вместе с квадратом. Ноты ещё идут, остановит её stop. */
+  /** Музыку выключили в меню. Касания и жители остаются, такт идёт дальше. */
+  get muted() { return this.#muted; }
+  set muted(on) { this.#muted = on; for (const g of this.back) g.gain.setTargetAtTime(on ? 0 : 1, this.#time, 0.12); }
+  #muted = false;
   leave() { for (const g of [this.out, this.wetOut]) g.gain.setTargetAtTime(0, this.#time, 0.6); }
   /** После ладони музыка идёт дальше полным кругом: теперь картину разглядывают. */
   calm() {}

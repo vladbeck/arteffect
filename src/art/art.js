@@ -130,6 +130,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   const ALONE = 'arteffect-alone';
   // Игрок их прятал: и на следующих артах их нет. Имя в адресе зовёт в любом случае.
   try { if (spirits && !guests && localStorage.getItem(ALONE)) spirits.on = false; } catch { /* память закрыта */ }
+  save.music = { get on() { return !sound.muted; }, toggle() { sound.muted = !sound.muted; } };
   save.guests = spirits && { get on() { return spirits.on; }, toggle() { spirits.toggle(); try { if (spirits.on) localStorage.removeItem(ALONE); else localStorage.setItem(ALONE, '1'); } catch { /* не страшно */ } } };
   worker.onmessage = ({ data }) => {
     if (data.id !== job || state !== 'measure') return;

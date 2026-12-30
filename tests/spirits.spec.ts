@@ -7,6 +7,8 @@ import { frameOf } from '../src/art/spirits/draw.js';
 import { inside, TALL } from '../src/art/spirits/edges.js';
 // @ts-ignore
 import { Spirits } from '../src/art/spirits/spirits.js';
+// @ts-ignore
+import { smoke } from '../src/art/spirits/train.js';
 
 const SIX = 60 / 108 / 4;
 const lens = { f: 731, W: 390, H: 844, u: 390 };
@@ -427,17 +429,19 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из пяти.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 5; i++) sum += await once(run); return sum / 5; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
-  const mean = db.touch.reduce((a, b) => a + b) / 4, loud = Math.max(...db.quiet);
+  // Поезд большой гость: он громче остальных, но всё ещё тише касания.
+  const mean = db.touch.reduce((a, b) => a + b) / 4, train = db.quiet.splice(-5, 3), loud = Math.max(...db.quiet);
+  expect(mean - Math.max(...train)).toBeGreaterThan(1); expect(mean - Math.min(...train)).toBeLessThan(7);
   expect(mean - loud).toBeGreaterThan(7);
   expect(mean - loud).toBeLessThan(14);
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -501,17 +505,24 @@ test('спириты в игре: меню прячет и зовёт, выбо�
   await until(page, 'a.spirits.visits[0]?.raw > 20');
   await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 14_000 });
   await empty();
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
   await page.screenshot({ path: 'test-results/shots/9-menu.png' });
   await lines.nth(1).click();
   await expect(lines).toHaveCount(0);
   await until(page, 'a.spirits.visits.length === 0');
   expect(await page.evaluate(() => localStorage.getItem('arteffect-alone'))).toBe('1');
   await empty();
-  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей', 'Выключить музыку']);
   await lines.nth(1).click();
   await until(page, 'a.spirits.visits.length > 0');
   expect(await page.evaluate(() => localStorage.getItem('arteffect-alone'))).toBeNull();
+  // Музыка замолкает целиком и возвращается, касания и жители идут мимо неё.
+  const loud = (on: boolean) => page.waitForFunction((v) => { const { sound } = (window as any).sup; return sound.back.every((g: GainNode) => Math.abs(g.gain.value - v) < 0.01) && sound.touch.gain.value === 1; }, on ? 1 : 0, { timeout: 8_000 });
+  await empty(); await lines.nth(2).click();
+  await expect(lines).toHaveCount(0); await loud(false);
+  await empty();
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Включить музыку']);
+  await lines.nth(2).click(); await loud(true);
   expect(errors).toEqual([]);
 });
 
@@ -668,6 +679,104 @@ test('качели: качаются по долям, папа сел и пой�
   s.until(() => s.visit?.pos > 60, 40);
   s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
   expect(s.frame()).toHaveLength(0);
+});
+
+/** Длинная пластина с путём, поперёк неё сверху ещё одна. */
+const railway = () => [[0, 0, 0.1, 0.92, 0.22, 14, [178, 30, 28]], [1, 0.05, 0.12, 0.12, 0.4, 10, [38, 86, 190]], [2, -0.1, -0.5, 0.5, 0.4, -6, [222, 160, 20]]].map(([id, x, y, w, h, a, rgb]) => ({ id, form: 'rect', poly: rect(x as number, y as number, w as number, h as number, a as number), rgb, a: 0 }));
+test('поезд: от края до края, за них не выглядывает, дыма под верхней пластиной нет', () => {
+  for (const seed of [3, 8, 21]) {
+    const s = scene(seed, 'train', railway());
+    s.until(() => s.spirits.farm.run?.pos >= -24);
+    const { run } = s.spirits.farm, { work, plate } = run, [ax, ay] = work.at(work.from, work.w), [bx, by] = work.at(work.to, work.w), long = Math.hypot(bx - ax, by - ay), over = s.hang.body.plates.filter((q: { layer: number }) => q.layer > plate.layer);
+    let most = 0, out = 0, puffs = 0, pressed = false, sleepers = 0, short = 0;
+    s.until(() => {
+      if (run.pos > 20 && !pressed) { pressed = true; s.spirits.press(plate.id); }
+      if (run.pos > 26) s.spirits.lift();
+      const list = s.frame(), f = frameOf(plate), o = f.at(0, 0), d = f.X[0] * f.Y[1] - f.Y[0] * f.X[1];
+      let count = 0, laid = 0;
+      for (let i = 0; i < list.length; i += 12) if (list[i + 11] <= -2 && list[i + 11] >= -3) laid++;
+      // Рельсы лежат целиком, пока поезд не ушёл.
+      if (run.pos >= 1 && run.pos < work.run - 1) { sleepers ||= laid; if (laid < sleepers) short++; }
+      for (let i = 0; i < list.length; i += 12) {
+        const id = list[i + 11];
+        if (id < 100 || id > 109) continue;
+        count++;
+        if (id > 102) continue;
+        // Обратно на пластину: сколько прошло вдоль пути.
+        const p = [0, 1, 2].map((k) => list[i + k] - o[k]), h = p[0] * f.N[0] + p[1] * f.N[1] + p[2] * f.N[2], [px, py] = [p[0] - f.N[0] * h, p[1] - f.N[1] * h], x = (px * f.Y[1] - py * f.Y[0]) / d, y = (py * f.X[0] - px * f.X[1]) / d, along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long;
+        if (along < -1e-4 || along > long + 1e-4) out++;
+      }
+      most = Math.max(most, count / 3);
+      for (const p of smoke(work, run.pos)) if (p.r > 0.002) { puffs++; if (over.some((q: { poly: V[] }) => inside(q.poly, p.x, p.y))) out++; }
+      return s.spirits.farm.run !== run;
+    }, 30);
+    expect(sleepers).toBeGreaterThan(50); expect(short).toBe(0); expect(out).toBe(0); expect(puffs).toBeGreaterThan(50); expect(most).toBeGreaterThan(200); expect(most).toBeLessThan(600);
+    // Палец его не остановил.
+    expect(run.offset).toBe(0); expect(run.pos).toBeGreaterThanOrEqual(work.end);
+    const mine = s.heard.filter((h) => h.t < s.clock.when(run.start + work.end)).map((h) => [h.kind, Math.round(h.t / SIX - run.start)] as const), at = (kind: string) => mine.filter(([k]) => k === kind).map(([, t]) => t), each = (n: number) => Array.from({ length: work.run / n }, (_, i) => i * n);
+    expect(at('rail')).toEqual(each(4)); expect(at('clank')).toEqual(each(8).map((t) => t + 4)); expect(at('express')).toEqual(each(16));
+  }
+  const s = scene(3, 'train', railway());
+  s.until(() => s.spirits.farm.run?.pos > 20);
+  s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+});
+
+test('техника слышна и в беспроводных наушниках: задержка вывода звуки не съедает', () => {
+  for (const only of ['train', 'tractor', 'seeder', 'harvester']) {
+    const count = [0, 0.25, 0.4].map((late) => {
+      const s = scene(3, only, only === 'train' ? railway() : null), { clock } = s, near: number[] = [];
+      // Слышимый шаг отстаёт от часов, ноты ставятся по часам.
+      const time = () => clock.time;
+      Object.defineProperty(clock, 'step', { get: () => (time() - late) / SIX }); Object.assign(clock, { late });
+      const push = s.heard.push.bind(s.heard); s.heard.push = (...h) => { near.push(h[0].t - time()); return push(...h); };
+      s.until(() => s.spirits.farm.run?.pos >= 0, 60);
+      const run = s.spirits.farm.run;
+      s.until(() => s.spirits.farm.run !== run || run.pos >= run.work.end + 1, 60);
+      expect(Math.min(...near)).toBeGreaterThan(0.005);
+      const first = clock.when(run.start - 16), last = clock.when(run.start + run.work.end);
+      return s.heard.filter((h) => h.t >= first && h.t < last).length;
+    });
+    console.log(only, count.join(' '));
+    expect(count[0]).toBeGreaterThan(15); expect(count[1]).toBe(count[0]); expect(count[2]).toBe(count[0]);
+  }
+});
+
+test('поезд и всадники: в развитии через круг, первым поезд', () => {
+  // Монета арта: поезд ждёт развития или едет раньше машин, тогда в своём круге второй раз не едет никто из больших.
+  for (const [seed, early, order] of [[730, false, ['поезд', 'всадники', 'поезд', 'всадники']], [140, true, ['', 'всадники', 'поезд', 'всадники']]] as const) {
+  const s = scene(seed, null, [...railway(), { id: 3, form: 'rect', poly: rect(0, 0.6, 0.6, 0.35, 5), rgb: [18, 17, 16], a: 0 }]), who: string[] = [];
+  s.clock.now = { way: { part: 'рост', round: 0 } };
+  let rode = false;
+  for (let i = 0; i < 54 * 60; i++) { s.frame(); rode ||= s.spirits.farm.run?.kind === 'train'; }
+  expect(rode).toBe(early); expect(s.spirits.farm.run?.kind).not.toBe('train');
+  for (let round = 0; round < 4; round++) {
+    s.clock.now = { way: { part: 'развитие', round } };
+    const got = new Set<string>();
+    for (let i = 0; i < 50 * 60; i++) { s.frame(); if (s.spirits.farm.run?.kind === 'train') got.add('поезд'); if (s.spirits.visits.some((v: { ride: unknown }) => v.ride)) got.add('всадники'); if (s.spirits.farm.busy) expect(s.spirits.visits.some((v: { squad: number }) => v.squad)).toBe(false); }
+    who.push([...got].join('+'));
+  }
+  expect(who).toEqual(order);
+  }
+});
+
+test('поезд или машина первыми: решает случай, поровну', () => {
+  const who = { train: 0, other: 0 };
+  // Как в игре: у каждого арта свои большие числа.
+  for (let n = 0; n < 24; n++) {
+    const s = scene(1000 + n * 7717, null, [...railway(), { id: 3, form: 'rect', poly: rect(0, 0.6, 0.6, 0.35, 5), rgb: [18, 17, 16], a: 0 }]), came: string[] = [];
+    let last: unknown = null;
+    for (let i = 0; i < 150 * 60 && came.length < 2; i++) {
+      s.clock.now = { way: { part: i < 65 * 60 ? 'рост' : 'развитие', round: 0 } }; s.frame();
+      const run = s.spirits.farm.run;
+      if (run && run !== last) { came.push(run.kind); last = run; }
+    }
+    // Ранний поезд не отменяет машину и второй раз в этом круге не едет.
+    expect(came.filter((k) => k === 'train').length).toBeLessThan(2);
+    if (came[0] === 'train') { who.train++; expect(came).toHaveLength(2); } else who.other++;
+  }
+  console.log('первым поезд', who.train, 'машина', who.other);
+  expect(who.train).toBeGreaterThan(6); expect(who.other).toBeGreaterThan(6);
 });
 
 test('малыш и папа: после первой группы, рядом один человек, без группы и техники, под ладонью уходят', () => {

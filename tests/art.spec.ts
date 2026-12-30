@@ -472,7 +472,7 @@ test('создание: арт сохраняется из мира и с лис
   await expect(page.locator('#journal')).toHaveText('Нажмите на пустое место.', { timeout: 16_000 });
   await expect(lines).toHaveCount(0);
   await free(page);
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
   await expect(page.locator('#journal')).toHaveText('');
   await free(page);
   await expect(lines).toHaveCount(0);
@@ -484,41 +484,41 @@ test('создание: арт сохраняется из мира и с лис
   await tip(page, true);
   await expect(lines).toHaveCount(0);
   await free(page);
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
   expect((await lines.first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await expect(lines.first()).toHaveCSS('color', 'rgb(20, 19, 18)');
   await tip(page, false);
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
 
   await lines.first().click();
   await expect(page.locator('#save .scale')).toBeVisible();
   // Шкалу касанием не спрятать, готовое появляется само, и вот его уже можно убрать.
   await free(page);
   await expect(page.locator('#save .scale')).toBeVisible();
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей', 'Выключить музыку'], { timeout: 60_000 });
   await free(page);
   await expect(page.locator('#save')).toBeHidden();
   await free(page);
   // Повернули: готовое видно и здесь, пока не открыли меню отправки.
   await tip(page, true);
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей', 'Выключить музыку'], { timeout: 60_000 });
   await lines.nth(0).click();
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
   await lines.first().click();
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей', 'Выключить музыку'], { timeout: 60_000 });
   await lines.nth(1).click();
   await lines.nth(0).click();
   // Вернулись в мир: там его готовый ролик, можно отправить ещё раз.
   await tip(page, false);
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей', 'Выключить музыку']);
   await lines.nth(0).click();
   // Без жителей ролик другой: снова «Сохранить». Передумал: прежний на месте.
   await lines.nth(2).click();
   await free(page);
-  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей', 'Выключить музыку']);
   await lines.nth(1).click();
   await free(page);
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей', 'Выключить музыку']);
 
   const look = () => page.evaluate(async () => {
     const w = window as unknown as Kept, { space, sheet } = w.sup.save.made;
@@ -566,7 +566,7 @@ test('создание: арт сохраняется из мира и с лис
   await lines.nth(2).click();
   await free(page);
   await lines.first().click();
-  await expect(lines).toHaveText(['Видео', 'Картинка', 'Позвать жителей'], { timeout: 60_000 });
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Позвать жителей', 'Выключить музыку'], { timeout: 60_000 });
   const alone = (await look()).space;
   expect(alone.video).toBeCloseTo(15.58, 1);
   expect(Math.max(...alone.last.middle)).toBeLessThan(40);
@@ -585,11 +585,11 @@ test('создание: без кодирования звука остаётс�
   const errors = await hung(page);
   const lines = page.locator('#save .line');
   await free(page);
-  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Сохранить', 'Спрятать жителей', 'Выключить музыку']);
   await lines.first().click();
-  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей'], { timeout: 20_000 });
+  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей', 'Выключить музыку'], { timeout: 20_000 });
   await lines.first().click();
-  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей']);
+  await expect(lines).toHaveText(['Картинка', 'Спрятать жителей', 'Выключить музыку']);
   // Второй режим: нажали и сразу закрыли ладонью.
   await tip(page, true);
   await lines.first().click();

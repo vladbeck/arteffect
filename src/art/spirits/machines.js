@@ -7,10 +7,11 @@ import { REAP, where } from './field.js';
 
 const { black, ochre, red, blue, green } = PIGMENTS;
 /** Высоты в ширинах арта: нижний слой, шаг, толщина пластинки, валик, встряска. */
-const LOW = 0.007, STEP = 0.005, THICK = 0.002, RIDGE = 0.002, HOP = 0.003, GROUND = 0.0004;
+export const LOW = 0.007, STEP = 0.005, THICK = 0.002, HOP = 0.003, GROUND = 0.0004, SHADE = 0.4;
+const RIDGE = 0.002;
 /** Высота машины вместе с запасом: ниже неё верхняя пластина не опускается. */
 export const ROOF = LOW + 3 * STEP + THICK + 0.002;
-const SHADE = 0.4, ROWS = 4, TOOTH = 22, RISE = 0.35, PLOUGH = 0.72, R = 0.0066;
+const ROWS = 4, TOOTH = 22, RISE = 0.35, PLOUGH = 0.72, R = 0.0066;
 const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 /** Едет по +x, длина 1. Контуры из docs/machines/machines.json. */
 const part = (kind, layer, ...list) => list.map((v) => ({ kind, layer, poly: Array.isArray(v[0]) ? v : rect(...v) }));
@@ -43,7 +44,7 @@ export function paint(plate, machine) {
 }
 
 /** Солнце в плоскости пластины: куда уходит тень с высоты 1. */
-function fall(f, turn) {
+export function fall(f, turn) {
   const sun = [0, 3, 6].map((k) => dot(turn.slice(k, k + 3), SUN)), down = dot(f.N, sun);
   if (down < 0.1) return null;
   const v = sun.map((m, i) => (m - f.N[i] * down) / -down), d = f.X[0] * f.Y[1] - f.Y[0] * f.X[1];
@@ -59,27 +60,32 @@ export function drawMachine(out, { work, pos, hop, show, trace, colors, turn }) 
   const at = where(work, pos), c = Math.cos(at.turn) * unit, s = Math.sin(at.turn) * unit, drop = hop * HOP;
   // Сначала всё, что видно: остальное за краем.
   const spin = (3 - (Math.floor(pos) % 4)) * 0.0125, parts = PARTS[work.kind].map((p, i) => ({ ...p, i, h: Math.max(0, LOW + p.layer * STEP - drop - (p.kind === 'box' ? dip(work, pos, i - BOX) : 0)) * show + GROUND, cut: p.poly.map(([a, y]) => { const x = p.kind === 'reel' ? a + spin : a; return field.at(at.u + x * c - y * s, at.w + x * s + y * c); }) }));
-  if (light && out.sheet < 1) shadow(out, parts, light, P, point, f.N, SHADE * show * (1 - out.sheet), plate);
+  if (light && out.sheet < 1) shadow(out, parts, light, P, point, f.N, SHADE * show * (1 - out.sheet));
   let seen = 0;
   for (const p of parts) {
     const flat = clip(p.cut, P);
     if (flat.length < 3) continue;
     seen++;
-    const rgb = colors[p.kind], top = flat.map(([x, y]) => point(x, y, p.h + THICK)), low = flat.map(([x, y]) => point(x, y, p.h)), marks = flat.map(([x, y]) => [x / TALL, y / TALL]);
     out.sheer = show;
-    out.shape(top, f.N, rgb, marks, 100 + p.i);
-    for (let i = 0; i < flat.length; i++) {
-      const j = (i + 1) % flat.length, dx = flat[j][0] - flat[i][0], dy = flat[j][1] - flat[i][1], l = Math.hypot(dx, dy);
-      if (l < 1e-6) continue;
-      out.shape([low[i], low[j], top[j], top[i]], f.X.map((m, k) => (m * dy - f.Y[k] * dx) / l), rgb, [marks[i], marks[j], marks[j], marks[i]], 100 + p.i);
-    }
+    slab(out, flat, p.h, f, point, colors[p.kind], 100 + p.i);
     out.sheer = 1;
   }
   return { ...at, seen, high: LOW + (work.kind === 'harvester' ? 2 : 3) * STEP + THICK - drop };
 }
 
+/** Тонкая пластинка на высоте h: лицо и торцы. Третье и четвёртое число точки: её место в рисунке краски. */
+export function slab(out, flat, h, f, point, rgb, id) {
+  const top = flat.map(([x, y]) => point(x, y, h + THICK)), low = flat.map(([x, y]) => point(x, y, h)), marks = flat.map(([x, y, u, v]) => (u === undefined ? [x / TALL, y / TALL] : [u, v]));
+  out.shape(top, f.N, rgb, marks, id);
+  for (let i = 0; i < flat.length; i++) {
+    const j = (i + 1) % flat.length, dx = flat[j][0] - flat[i][0], dy = flat[j][1] - flat[i][1], l = Math.hypot(dx, dy);
+    if (l < 1e-6) continue;
+    out.shape([low[i], low[j], top[j], top[i]], f.X.map((m, k) => (m * dy - f.Y[k] * dx) / l), rgb, [marks[i], marks[j], marks[j], marks[i]], id);
+  }
+}
+
 /** Одна тень на всех: каждая следующая часть чуть ниже, поэтому поверх уже тёмного второй раз не ложится. */
-function shadow(out, parts, light, P, point, N, dark, plate) {
+export function shadow(out, parts, light, P, point, N, dark) {
   let deep = 0;
   const lay = (pts) => {
     const cut = clip(pts, P), h = GROUND + RIDGE + 0.0012 - deep * 0.000015;
@@ -95,7 +101,7 @@ function shadow(out, parts, light, P, point, N, dark, plate) {
   }
 }
 
-const tone = (color) => { const dark = color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11 < 78; return { dark, pale: color.map((v) => mix(v, 255, dark ? 0.5 : 0.65)) }; };
+export const tone = (color) => { const dark = color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11 < 78; return { dark, pale: color.map((v) => mix(v, 255, dark ? 0.5 : 0.65)) }; };
 
 /** Где на полосе сейчас валики: [от, до, высота в начале, в конце]. */
 function rows({ kind, unit }, v, i, pos, now) {

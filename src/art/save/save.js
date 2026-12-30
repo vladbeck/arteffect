@@ -1,4 +1,4 @@
-// Меню готового арта: «Сохранить», шкала, «Видео» и «Картинка», ниже жители. Открыто, только пока его позвали.
+// Меню готового арта: «Сохранить», шкала, «Видео» и «Картинка», ниже жители и музыка. Открыто, только пока его позвали.
 import { TEXT } from '../../texts';
 
 export class Save {
@@ -13,6 +13,8 @@ export class Save {
   open = false;
   /** Жители арта: { on, toggle }. null: их нет. */
   guests = null;
+  /** Музыка: { on, toggle }. */
+  music = null;
   /** Готово, но игрок этого ещё не видел. */
   #due = false;
   #fresh = null; #shown = ''; #job = 0; #bar;
@@ -27,7 +29,7 @@ export class Save {
     if (!hangs) this.open = false;
     else if (this.#due) { this.open = true; this.#due = false; }
     const mode = flat ? 'sheet' : 'space', fits = (m) => m && this.made[m]?.guests === !!this.guests?.on, ready = fits(this.#fresh) ? this.#fresh : fits(mode) && this.made[mode].edits === this.edits ? mode : null;
-    const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : `${ready ? `ready ${ready}` : `ask ${mode}`} ${this.guests?.on ?? ''}`;
+    const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : `${ready ? `ready ${ready}` : `ask ${mode}`} ${this.guests?.on ?? ''} ${this.music?.on ?? ''}`;
     if (show !== this.#shown) this.#draw(show, mode, ready);
     if (show === 'busy') this.#bar.style.setProperty('--k', String(this.busy.k));
   }
@@ -63,6 +65,7 @@ export class Save {
     }
     // Меню уходит: теперь смотрят на арт.
     if (this.guests) this.#line(this.guests.on ? TEXT.save.hide : TEXT.save.call, () => { this.guests.toggle(); this.open = false; });
+    if (this.music) this.#line(this.music.on ? TEXT.save.quiet : TEXT.save.loud, () => { this.music.toggle(); this.open = false; });
   }
   #line(text, run) {
     const b = document.createElement('button');

@@ -18,7 +18,7 @@ const rect = (x: number, y: number, w: number, h: number, a: number) => {
 const circle = (x: number, y: number, r: number) => Array.from({ length: 90 }, (_, i) => [x + r * Math.cos((i / 89) * 2 * Math.PI), y + r * Math.sin((i / 89) * 2 * Math.PI)]);
 
 /** Арт без экрана: снизу вверх, y вниз. Косарю хватает места на большом круге, на листе и на пластине перед ним. */
-function scene(seed: number, only = 'mower') {
+function scene(seed: number, only: string | null = 'mower') {
   const make = (id: number, form: string, poly: V[], rgb: V) => ({ id, form, poly, rgb, a: 0 });
   const hang = new Hang([
     make(0, 'rect', rect(-0.1, 0.35, 0.8, 0.6, 12), [178, 30, 28]),
@@ -32,10 +32,10 @@ function scene(seed: number, only = 'mower') {
   hang.open(0.2, 0.1);
   let t = 0, s = seed;
   const heard: { kind: string; t: number; k: number }[] = [];
-  const clock = { get step() { return t / SIX; }, get time() { return t; }, when: (n: number) => n * SIX, form: { seed } };
+  const clock = { get step() { return t / SIX; }, get time() { return t; }, when: (n: number) => n * SIX, form: { seed }, now: undefined as { way: { part: string; round: number } } | undefined };
   const spirits = new Spirits(clock, only, { play: (kind: string, at: number, k: number) => heard.push({ kind, t: at, k }), wake() {}, hush() {} });
   return {
-    hang, spirits, heard,
+    hang, spirits, heard, clock,
     get visit() { return spirits.visits[0] ?? null; },
     dice: () => (s = (s * 48271) % 2147483647) / 2147483647,
     frame(eye = lookAt(0, 0), busy = false, fps = 60) {
@@ -170,7 +170,7 @@ test('спириты: ладонь, лист, нажатие, меню и мед
   s.until(() => !!s.visit, 5);
 });
 
-test('спириты: приходят все пятеро, не больше трёх, каждый на своей пластине', () => {
+test('спириты: приходят все пятеро, не больше трёх, вместе с группой не больше семи', () => {
   const came = new Set<string>(), order: string[] = [], known = new Set<unknown>();
   let through = 0, most = 0;
   for (const seed of [8, 91, 1204]) {
@@ -180,8 +180,11 @@ test('спириты: приходят все пятеро, не больше т
       expect(s.frame().every(Number.isFinite)).toBe(true);
       const { visits, people } = s.spirits;
       most = Math.max(most, visits.length);
-      expect(new Set(visits.map((v: { plate: unknown }) => v.plate)).size).toBe(visits.length);
-      for (const v of visits) if (!known.has(v)) { known.add(v); came.add(v.hero.title); order.push(`${seed} ${v.hero.title}`); if (visits.length === 1 && s.spirits.count === 1) expect(v.ray, 'первого приносит квадрат').toBeTruthy(); }
+      // Группа вся на одной пластине, остальные по одному.
+      const alone = visits.filter((v: { squad?: number }) => !v.squad), squad = visits.filter((v: { squad?: number }) => v.squad);
+      expect(new Set([...alone, ...squad.slice(0, 1)].map((v: { plate: unknown }) => v.plate)).size).toBe(alone.length + Math.min(1, squad.length));
+      expect(alone.length).toBeLessThanOrEqual(3);
+      for (const v of alone) if (!known.has(v)) { known.add(v); came.add(v.hero.title); order.push(`${seed} ${v.hero.title}`); if (visits.length === 1 && s.spirits.count === 1) expect(v.ray, 'первого приносит квадрат').toBeTruthy(); }
       for (const m of people as Seen[]) if (!m.behind) for (const q of s.hang.body.plates) if (q !== m.plate && touches(m, q, s.hang.body.thick)) through++;
     }
     // Всё, что звучит в долю, стоит на сетке шестнадцатых.
@@ -189,9 +192,111 @@ test('спириты: приходят все пятеро, не больше т
   }
   expect([...came].sort()).toEqual(['дровосек', 'женщина с вёдрами', 'косарь', 'силач', 'точильщик']);
   expect(order.some((v, i) => i > 0 && v === order[i - 1]), 'двое одинаковых подряд').toBe(false);
-  expect(most).toBeGreaterThan(1);
-  expect(most).toBeLessThanOrEqual(3);
+  expect(most).toBeGreaterThan(3);
+  expect(most).toBeLessThanOrEqual(7);
   expect(through).toBe(0);
+});
+
+test('спириты: самолёт, парашюты, волна и пирамида', () => {
+  const s = scene(31, 'plane');
+  s.until(() => s.spirits.visits.length > 0);
+  const men = [...s.spirits.visits], n = men.length, top = men.filter((v) => v.keys.some((k: { down: number }) => k.down < 0));
+  expect(n).toBeGreaterThanOrEqual(3);
+  expect(new Set(men.map((v) => v.plate)).size).toBe(1);
+  expect(top).toHaveLength(n === 5 ? 2 : 1);
+  // Приземляются по одному, каждый на свою долю. Скачка между воздухом и ребром нет.
+  let through = 0, jump = 0, last: V | null = null;
+  s.until(() => {
+    const m = s.spirits.people.find((p: { visit: unknown }) => p.visit === men[0]) as Seen | undefined;
+    if (m && last && Math.abs(men[0].raw - men[0].born) < 0.3) jump = Math.max(jump, Math.hypot(...m.stand.foot.map((v, i) => v - last![i])));
+    if (m) last = m.stand.foot;
+    for (const p of s.spirits.people as Seen[]) for (const q of s.hang.body.plates) if (q !== p.plate && touches(p, q, s.hang.body.thick)) through++;
+    return men[0].raw > 46;
+  });
+  expect(through).toBe(0);
+  expect(jump).toBeGreaterThan(0);
+  expect(jump / TALL, 'рывок в миг касания ребра, в ростах').toBeLessThan(0.2);
+  expect(men.map((v) => (v.born - men[0].born) / 4)).toEqual(men.map((_, i) => i));
+
+  // Нажали посреди волны: сели все и продолжили вместе.
+  s.until(() => men[0].pos > 54);
+  s.spirits.press(men[0].plate.id);
+  for (let i = 0; i < 80; i++) s.frame();
+  s.spirits.lift();
+  s.until(() => men.every((v) => !v.sit));
+  expect(new Set(men.map((v) => v.offset)).size).toBe(1);
+  expect(men[0].offset).toBeGreaterThan(0);
+
+  // Пирамида на первую долю: верхний на плечах, аккорд в тот же миг.
+  const up = top[0].keys.find((k: { down: number }) => k.down < 0).at;
+  expect(up % 16).toBe(0);
+  s.until(() => men[0].pos > up + 4);
+  const at = (v: unknown) => s.spirits.people.find((p: { visit: unknown }) => p.visit === v).stand, low = at(men[0]), high = at(top[0]);
+  expect(high.foot.reduce((a: number, v: number, i: number) => a + ((v - low.foot[i]) * low.U[i]) / Math.hypot(...low.U) ** 2, 0)).toBeGreaterThan(0.6);
+  expect(s.heard.filter((h) => h.kind === 'chord')).toHaveLength(1);
+  s.until(() => !s.spirits.visits.some((v: unknown) => men.includes(v)));
+
+  // Ладонь, пока летят: через треть секунды никого, ни людей, ни самолёта.
+  s.until(() => s.spirits.visits[0]?.raw > 22);
+  for (let i = 0; i < 45; i++) { s.hang.shutter(Math.min(0.33, i / 60), true, 1 / 60); s.frame(); }
+  expect(s.spirits.visits).toHaveLength(0);
+  expect(s.frame()).toHaveLength(0);
+});
+
+test('спириты: держат пластину, пока парашюты в воздухе, и группа не сбивается', () => {
+  const s = scene(31, 'plane');
+  s.until(() => s.spirits.visits[0]?.raw > s.spirits.visits[0]?.born + 1);
+  const men = [...s.spirits.visits];
+  s.spirits.press(men[0].plate.id);
+  s.until(() => men[0].raw > 60);
+  expect(men.every((v) => v.crouch === 1 && v.pos === 44)).toBe(true);
+  s.spirits.lift();
+  s.until(() => men.every((v) => !v.sit));
+  expect(new Set(men.map((v) => v.offset)).size).toBe(1);
+  expect(men[0].offset % 4).toBeCloseTo(0, 6);
+});
+
+test('спириты: самолёт раз за круг, в теме, после двух одиночек', () => {
+  const s = scene(9, null);
+  const planes = () => s.spirits.visits.filter((v: { plane: unknown }) => v.plane).length;
+  const run = (part: string, round: number, sec: number) => { s.clock.now = { way: { part, round } }; let got = 0, was = planes(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = planes(); if (now > was) got++; was = now; } return got; };
+  expect(run('рост', 0, 60)).toBe(0);
+  expect(s.spirits.count).toBeGreaterThanOrEqual(2);
+  expect(run('тема', 0, 70)).toBe(1);
+  expect(run('развитие', 0, 30)).toBe(0);
+  expect(run('тема', 1, 60)).toBe(1);
+});
+
+test('спириты: всадники скачут друг за другом, не останавливаются и прячутся', () => {
+  const s = scene(17, 'riders');
+  s.until(() => s.spirits.visits.length > 0);
+  const men = [...s.spirits.visits], ups = new Set<number>();
+  let through = 0;
+  expect(men.length).toBeGreaterThanOrEqual(3);
+  s.until(() => {
+    for (const p of s.spirits.people as Seen[]) if (!p.behind) { ups.add(Math.round(Math.atan2(p.stand.U[0], p.stand.U[1]) * 3)); for (const q of s.hang.body.plates) if (q !== p.plate && touches(p, q, s.hang.body.thick)) through++; }
+    return men[0].raw > 12;
+  });
+  // Палец на пластине: пригнулись, но скачут дальше.
+  const at = men[0].pos;
+  s.spirits.press(men[0].plate.id);
+  for (let i = 0; i < 40; i++) s.frame();
+  expect(men[0].crouch).toBe(1);
+  expect(men[0].pos - at).toBeGreaterThan(4);
+  expect(men.every((v) => v.offset === 0)).toBe(true);
+  s.spirits.lift();
+  s.until(() => { for (const p of s.spirits.people as Seen[]) if (!p.behind) for (const q of s.hang.body.plates) if (q !== p.plate && touches(p, q, s.hang.body.thick)) through++; return !s.spirits.visits.some((v: unknown) => men.includes(v)); }, 12);
+  expect(through).toBe(0);
+  expect(ups.size, 'поворачивают вместе с краем').toBeGreaterThan(1);
+  expect(s.heard.filter((h) => h.kind === 'gallop').length).toBeGreaterThanOrEqual(1);
+});
+
+test('спириты: всадники раз за круг, в развитии', () => {
+  const s = scene(9, null), riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
+  const run = (part: string, round: number, sec: number) => { s.clock.now = { way: { part, round } }; let got = 0, was = riders(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = riders(); if (now > was) got++; was = now; } return got; };
+  expect(run('рост', 0, 40)).toBe(0);
+  expect(run('развитие', 0, 60)).toBe(1);
+  expect(run('развитие', 1, 60)).toBe(1);
 });
 
 // ---------- В игре ----------
@@ -241,7 +346,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));

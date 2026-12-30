@@ -43,9 +43,16 @@ export class Edge {
     this.walls = body.plates.filter((q) => q !== plate && !plate.under.includes(q)).map((q) => ({ poly: q.poly, room: Math.min(q.margin, ROOM) }));
   }
 
+  /** Точка, где человек стоит, или лошадь: у неё копыта в двух точках края, а середина между ними. */
+  at(s) {
+    const h = (this.hero.span ?? 0) * TALL;
+    if (!h) return this.point(s);
+    const a = this.point(s - h), b = this.point(s + h);
+    return { s: this.mod(s), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, up: Math.atan2(a.x - b.x, b.y - a.y) };
+  }
   mod(s) { return ((s % this.long) + this.long) % this.long; }
   /** Точка края: место и куда здесь верх. */
-  at(s) {
+  point(s) {
     s = this.mod(s);
     const e = this.sides.findLast((v) => v.from <= s) ?? this.sides[0], t = (s - e.from) / e.long;
     return { s, x: mix(e.ax, e.bx, t), y: mix(e.ay, e.by, t), up: e.up };

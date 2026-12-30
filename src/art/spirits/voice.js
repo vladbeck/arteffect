@@ -3,7 +3,7 @@ const MOST = 3;
 /** Нижняя ступень металла у каждой формы, как в metal.js. */
 const BASE = { tri: 10, rect: -5, strip: 5, line: 5, circle: -2, half: -2 };
 /** Тихая подкладка уступает последнее место ударам в долю. */
-const UNDER = new Set(['hush', 'tone', 'grind', 'swell']);
+const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop']);
 
 export class Voice {
   onPlay = null;
@@ -17,13 +17,14 @@ export class Voice {
 
   /**
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
-   * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает. long: секунды.
+   * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
+   * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0) || !metal.tune) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2 }[kind] ?? long;
     this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -33,6 +34,11 @@ export class Voice {
     else if (kind === 'grind') this.#grind(metal.tune(10, k), t, long);
     else if (kind === 'note') this.#ring(metal.tune(BASE[k.form], k.k), t, 0.022, 0.95);
     else if (kind === 'swell') for (const [up, level] of [[0.5, 0.014], [1, 0.01]]) this.#osc(metal.tune(-5, 0) * up, t, long + 0.25, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + long); g.exponentialRampToValueAtTime(0.0001, end); });
+    else if (kind === 'lift') this.#ring(metal.tune(5, k), t, 0.018, 0.5);
+    else if (kind === 'chord') for (let i = 0; i < k; i++) this.#ring(metal.tune(5, i), t, 0.026 / k, 1.2);
+    else if (kind === 'run') this.#run(t, long);
+    else if (kind === 'gallop') this.#gallop(metal.tune(-5, 0), t, long);
+    else if (kind === 'hum') this.#hum(metal.tune(-5, 0), t, long);
     else this.#tone(metal.tune(5, 1), t, long);
     this.onPlay?.({ kind, t, k });
   }
@@ -66,6 +72,25 @@ export class Voice {
     const n = Math.round(long / 0.139);
     this.#noise(t, long + 0.05, 7200, 1.5, (g) => { for (let i = 0; i < n; i++) { const at = t + (i * long) / n; g.setValueAtTime(0.012, at); g.exponentialRampToValueAtTime(0.0015, at + 0.03); } g.linearRampToValueAtTime(0, t + long); });
   }
+  /** Самолёт: ровная низкая квинта, проходит слева направо. */
+  #hum(f, t, long) {
+    const pan = this.sound.ctx.createStereoPanner();
+    pan.pan.setValueAtTime(-0.8, t); pan.pan.linearRampToValueAtTime(0.8, t + long); pan.connect(this.out);
+    for (const [ratio, level] of [[1, 0.012], [1.5, 0.009]]) this.#osc(f * ratio, t, long, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + long * 0.4); g.setValueAtTime(level, t + long * 0.6); g.linearRampToValueAtTime(0, end); }, pan);
+  }
+  /** Галоп: две шестнадцатых и восьмая. Приближается и удаляется. */
+  #gallop(f, t, long) {
+    const six = 60 / 108 / 4, hits = [];
+    for (let i = 0; i * six < long; i++) if (i % 4 < 3) hits.push([t + i * six, Math.sin(Math.PI * Math.min(1, (i * six + six) / (long + six))) * (i % 4 === 2 ? 1 : 0.65)]);
+    const beat = (g, level, end) => { g.setValueAtTime(0, t); for (const [at, v] of hits) { g.setValueAtTime(0.0001, at); g.linearRampToValueAtTime(level * v + 0.0001, at + 0.002); g.exponentialRampToValueAtTime(0.0001, at + 0.06); } g.linearRampToValueAtTime(0, end); };
+    this.#osc(f, t, long + 0.1, (g, end) => beat(g, 0.024, end));
+    this.#noise(t, long + 0.1, 900, 1.3, (g) => beat(g, 0.045, t + long + 0.1));
+  }
+  /** Бег: тихие шестнадцатые, дальше и дальше. */
+  #run(t, long) {
+    const n = Math.round(long / 0.139);
+    this.#noise(t, long + 0.05, 1500, 1.2, (g) => { g.setValueAtTime(0, t); for (let i = 0; i < n; i++) { const at = t + (i * long) / n, v = 0.04 * (1 - (0.7 * i) / n); g.setValueAtTime(v, at); g.exponentialRampToValueAtTime(0.0008, at + 0.04); } });
+  }
   #noise(t, long, freq, q, shape) {
     const c = this.sound.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain();
     b.type = 'bandpass'; b.Q.value = q; b.frequency.value = freq; g.gain.value = 0; shape(g.gain);
@@ -74,9 +99,9 @@ export class Voice {
   #tone(f, t, long) {
     this.#osc(f, t, long + 0.4, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.022, t + long * 0.8); g.setValueAtTime(0.022, t + long); g.exponentialRampToValueAtTime(0.0001, end); });
   }
-  #osc(f, t, long, shape) {
+  #osc(f, t, long, shape, out = this.out) {
     const c = this.sound.ctx, o = c.createOscillator(), g = c.createGain(), end = t + long;
     o.frequency.value = f; shape(g.gain, end);
-    o.connect(g).connect(this.out); o.start(t); o.stop(end + 0.01);
+    o.connect(g).connect(out); o.start(t); o.stop(end + 0.01);
   }
 }

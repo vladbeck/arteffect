@@ -227,10 +227,14 @@ export class Sculpture {
       // Дно: верх пластины под ней. Пока не все сели, у каждой только свой слой.
       let floor = zc - half;
       if (settle > 0) floor = p.under.length ? Math.min(floor, Math.max(...p.under.map((q) => q.top)) + Math.min(AIR, this.slot * 0.06)) : -Infinity;
+      // roof: по нижней едет машина, на неё пластину не опустить даже в своём слое.
+      for (const q of p.under) if (q.roof) floor = Math.max(floor, q.top + q.roof);
       // Ветер и ноты остаются внутри слоя, нажатие берёт то, что осталось до дна.
       const wind = Math.hypot(p.tx, p.ty), steep = Math.min(p.steep, limit((room * 0.7 * p.grow) / (1 + PUFF))), a = wind > 1e-9 ? (soft(wind, steep) * live) / wind : 0;
       const px = p.bend[1], py = p.bend[2] + p.shake * Math.sin(this.time * 71), push = Math.hypot(px, py);
-      const most = Math.min(t.turn * OVER + t.shake, limit(Math.max(0.35 * (top - floor), room * 0.7 + h) - h) - wind * a), b = push > 1e-9 && most > 1e-6 ? soft(push, most) / push : 0;
+      // Под ней едет машина: наклон не больше, чем помещается над крышей.
+      const tall = Math.min(Math.max(0.35 * (top - floor), room * 0.7 + h), p.under.some((q) => q.roof) ? Math.max(h, (top - floor) / 2) : Infinity);
+      const most = Math.min(t.turn * OVER + t.shake, limit(tall - h) - wind * a), b = push > 1e-9 && most > 1e-6 ? soft(push, most) / push : 0;
       p.lean = [p.tx * a + px * b, p.ty * a + py * b];
       p.angle = Math.hypot(...p.lean);
       const edge = reach * Math.sin(p.angle) + h, rest = clamp(zc + soft(p.z, Math.min(p.lift, room * 0.3)) * live, floor + edge, top - edge);

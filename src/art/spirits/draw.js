@@ -37,11 +37,19 @@ export class Draw {
   list = [];
   /** 0 в мире, 1 на белом листе: своя бумага темнее, теней нет. */
   sheet = 0;
+  /** Меньше 1: краска просвечивает, машина сходит. */
+  sheer = 1;
+  /** Пластина с бороздами: тень на ней лежит выше валиков. */
+  field = null;
   clear() { this.list.length = 0; }
   #put(v, n, c, m) { if (c === PAPER && this.sheet) c = c.map((a, i) => a + (WHITE[i] - a) * this.sheet); this.list.push(v[0], v[1], v[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, m[0], m[1], m[2]); }
+  /** Точка тени: сила a. */
+  dim(v, n, a) { this.#put(v, n, [a * 255, 0, 0], [0, 0, -1]); }
+  /** Точка прозрачной краски: сквозь неё видны и цвет пластины, и тени на ней. */
+  wash(v, n, rgb, mark, a) { this.#put(v, n, rgb, [mark[0], mark[1], -2 - Math.min(1, a)]); }
   /** Выпуклый контур. marks: рисунок краски, id: своё место в нём. */
   shape(pts, n, rgb, marks, id) {
-    for (let i = 1; i < pts.length - 1; i++) for (const k of [0, i, i + 1]) this.#put(pts[k], n, rgb, [marks[k][0] * TALL * TOOTH, marks[k][1] * TALL * TOOTH, id]);
+    for (let i = 1; i < pts.length - 1; i++) for (const k of [0, i, i + 1]) this.#put(pts[k], n, rgb, [marks[k][0] * TALL * TOOTH, marks[k][1] * TALL * TOOTH, this.sheer < 1 ? -2 - this.sheer : id]);
   }
 
   /** Полоса в осях стойки. place(x, y) -> точка. */
@@ -78,7 +86,7 @@ export class Draw {
     if (force <= 0) return;
     const sun = [0, 3, 6].map((k) => dot(turn.slice(k, k + 3), SUN)), mid = add(stand.foot, stand.U, 0.5);
     for (const q of plates) {
-      const f = frameOf(q), N = f.N, top = add(q.front[0], N, 0.0015), down = dot(N, sun);
+      const f = frameOf(q), N = f.N, high = q === this.field ? 0.003 : 0.0015, top = add(q.front[0], N, high), down = dot(N, sun);
       if (down < 0.1) return;
       const gap = Math.max(0, dot(N, mid.map((m, i) => m - top[i])) / down);
       // Честная тень ушла бы вниз, за его же пластину. Сдвиг не больше трети роста: видно, что он стоит перед пластиной.
@@ -89,7 +97,7 @@ export class Draw {
       const soft = Math.min(0.04, 0.003 + gap * 0.16) / TALL, ring = (w, h) => Array.from({ length: 16 }, (_, k) => flat(drop(add(mid, stand.T, w * Math.cos((k * Math.PI) / 8), stand.U, h * Math.sin((k * Math.PI) / 8)))));
       const O = ring(0.16 + soft, 0.5 + soft), I = ring(Math.max(0.03, 0.16 - soft / 2), Math.max(0.2, 0.5 - soft / 2)), c = flat(drop(mid)), dark = force * SHADE * Math.min(1, 0.16 / soft + 0.3);
       if (apart(O, q.poly, 0)) continue;
-      const lay = ([x, y, a]) => { const v = f.at(x, y); return this.#put(add(v, N, f.thick / 2 + 0.0015), N, [a * 255, 0, 0], [0, 0, -1]); };
+      const lay = ([x, y, a]) => { const v = f.at(x, y); return this.#put(add(v, N, f.thick / 2 + high), N, [a * 255, 0, 0], [0, 0, -1]); };
       const tri = (...t) => { const cut = clip(t, q.poly); for (let i = 1; i < cut.length - 1; i++) { lay(cut[0]); lay(cut[i]); lay(cut[i + 1]); } };
       for (let i = 0; i < 16; i++) {
         const j = (i + 1) % 16;

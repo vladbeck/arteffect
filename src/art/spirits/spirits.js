@@ -5,6 +5,7 @@ import { CREW, along, bridges, drawBeam, labour, onto, span } from './carpenters
 import { CAST } from './cast.js';
 import { Draw, frameOf, stance } from './draw.js';
 import { Edge, TALL, alike, box, inside, nearest } from './edges.js';
+import { Farm } from './farm.js';
 import { HALF, clearRay, fly, landing, smooth } from './flight.js';
 import { tint } from './props.js';
 import { RIDER, gallop, rides } from './riders.js';
@@ -27,7 +28,7 @@ function dicer(seed) {
 
 /** Место группы: кто и на какой пластине. */
 const siteOf = (kind, { edge, other }) => `${kind} ${edge.plate.id} ${other?.id ?? ''}`;
-const KINDS = ['plane', 'riders', 'carpenters'], GROUPS = new Set(KINDS);
+const KINDS = ['plane', 'riders', 'carpenters'], GROUPS = new Set(KINDS), MACHINE = 'tractor';
 
 export class Spirits {
   /** Кто сейчас на арте, по порядку прихода. */
@@ -43,19 +44,21 @@ export class Spirits {
   #met = false; #early = 'riders';
   /** Игрок правил арт. known: где было место группам, gift: группы, которым оно появилось только что. */
   #known = null; #changed = false; #gift = null;
-  #hang = null; #places = []; #left = []; #queue = []; #next = 0; #last = null; #came = new Set(); #dice = Math.random; #slow = 0; #pull = [0, 0]; #why = ''; #draw = new Draw();
+  #hang = null; #places = []; #left = []; #queue = []; #next = 0; #last = null; #guest = null; #came = new Set(); #dice = Math.random; #slow = 0; #pull = [0, 0]; #why = ''; #draw = new Draw();
 
-  /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, или all, все без ожидания. film: короткое расписание для ролика. */
+  /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, tractor, только трактор, или all, все без ожидания. film: короткое расписание для ролика. */
   constructor(sound, only = null, voice = new Voice(sound), film = false) {
     this.sound = sound; this.voice = voice; this.film = film;
-    this.groups = KINDS.filter((v) => v === only || !(CAST[only] || GROUPS.has(only)));
-    this.soon = only === 'all' || GROUPS.has(only) || !!CAST[only];
-    this.heroes = GROUPS.has(only) ? [] : CAST[only] ? [CAST[only]] : Object.values(CAST);
+    this.groups = KINDS.filter((v) => v === only || !(CAST[only] || GROUPS.has(only) || only === MACHINE));
+    /** Техника. В ролике её пока нет. */
+    this.farm = !film && (only === MACHINE || !(CAST[only] || GROUPS.has(only))) ? new Farm(sound, voice) : null;
+    this.soon = only === 'all' || only === MACHINE || GROUPS.has(only) || !!CAST[only];
+    this.heroes = GROUPS.has(only) || only === MACHINE ? [] : CAST[only] ? [CAST[only]] : Object.values(CAST);
     this.most = CAST[only] ? 1 : MOST;
   }
 
   #begin(hang) {
-    this.#hang = hang; this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false; this.#met = false; this.#early = 'riders'; this.#known = this.#gift = null; this.#changed = false;
+    this.#hang = hang; this.farm?.begin(hang); this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#guest = null; this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false; this.#met = false; this.#early = 'riders'; this.#known = this.#gift = null; this.#changed = false;
     this.#left = hang.body.plates.flatMap((plate) => [...this.heroes, ...this.groups].map((hero) => [plate, hero])); this.#dice = dicer((this.sound.form?.seed ?? 1) + 7);
   }
 
@@ -67,16 +70,19 @@ export class Spirits {
     this.#slow = fps < SLOW ? this.#slow + dt : 0;
     // Пауза только после ладони. Раскрытие арта её не начинает.
     if (hang.fold > 0) this.#next = Math.max(this.#next, now + QUIET);
-    if (gone) { if (hang.stage !== 'hang') this.visits = []; else this.#flee(); }
+    if (gone) { if (hang.stage !== 'hang') { this.visits = []; this.farm?.drop(); } else this.#flee(); }
     if (!this.on) this.#flee();
     // Места не меняются, пока арт висит. Понемногу за кадр, чтобы не было рывка.
     // В ролике ищет, пока арт раскрывается: края пластин уже известны.
     for (let n = this.film ? 3 : 1; n && (this.film || hang.stage === 'hang') && this.#left.length; n--) { const [plate, hero] = this.#left.pop(); if (hero === 'plane') this.#squads.plane.push(...rows(new Edge(plate, hang.body, TEAM[0]))); else if (hero === 'riders') this.#squads.riders.push(...rides(new Edge(plate, hang.body, RIDER))); else if (hero === 'carpenters') this.#squads.carpenters.push(...bridges(new Edge(plate, hang.body, CREW[0]))); else this.#places.push(...new Edge(plate, hang.body, hero).places()); }
     this.#compare();
+    this.farm?.step(dt, now);
+    // Большие гости не торопятся друг за другом.
+    if (this.farm?.busy) this.#rest = Math.max(this.#rest, now + 2 * BAR);
     this.visits = this.visits.filter((v) => this.#live(v, dt, now));
-    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.film ? 0 : this.soon ? 1 : FIRST), part = this.sound.now?.way.part, most = Math.min(this.most, part === 'вступление' || part === 'возврат' || crowd || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, CROWD - crowd);
-    this.#why = gone ? 'арт сложен или раскрывается' : !this.on ? 'спрятаны' : this.#left.length && !this.#gift ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first && !this.#gift ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
-    if (!this.#why && !(this.#due(now, part, crowd) && this.#call(lens, now, alone))) {
+    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.film ? 0 : this.soon ? 1 : FIRST), part = this.sound.now?.way.part, most = Math.min(this.most, part === 'вступление' || part === 'возврат' || crowd || this.farm?.busy || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, CROWD - crowd);
+    this.#why = gone ? 'арт сложен или раскрывается' : !this.on ? 'спрятаны' : this.#left.length && !this.#gift ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) && !this.farm ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first && !this.#gift ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
+    if (!this.#why && !(this.#due(now, part, crowd) && this.#call(lens, now, alone)) && !this.#drive(lens, now, part, crowd, alone)) {
       if (alone >= most || !this.heroes.length) this.#why = this.heroes.length ? 'больше пока нельзя' : this.#blind && !crowd ? 'места есть, но не в кадре' : 'ждёт группу'; else if (now >= this.#next) this.#invite(lens, now, part);
     }
     this.#pull = this.#pull.map((v) => v * Math.exp(-dt / 0.1));
@@ -88,12 +94,12 @@ export class Spirits {
   #invite(lens, now, part) {
     if (!this.#queue.length) this.#queue = this.#choose(lens);
     if (!this.#queue.length) { this.#why = 'место занято или за экраном'; return; }
-    const p = this.#queue.shift(), v = this.#free(p.edge.plate) && this.#plan(p, lens);
+    const p = this.#queue.shift(), v = this.#free(p.edge.plate) && (!p.fall || this.farm?.plate !== p.fall.plate) && this.#plan(p, lens);
     if (!v) { if (!this.#queue.length) this.#next = now + BAR / 4; return; }
     v.start = (Math.floor(now / BAR) + 1) * BAR;
     // Только что ушли от ладони: голос был приглушён.
     if (!this.visits.length) this.voice.wake();
-    this.visits.push(v); this.#last = v.plate; this.#came.add(v.hero); this.#queue = []; this.count++; this.#since++;
+    this.visits.push(v); this.#last = v.plate; this.#came.add(v.hero); this.#guest = v.hero; this.#queue = []; this.count++; this.#since++;
     // Один по кругу: следующий сразу за ним. Второй на арте через два такта. Иначе через 3-5 тактов, в возврате реже.
     this.#next = this.most === 1 ? now : this.count === 1 ? v.start + (this.film ? 1 : 2) * BAR - 1 : v.start + BAR * (3 + Math.floor(this.#dice() * 3)) * (part === 'возврат' && !this.soon ? 2 : 1) - 1;
   }
@@ -101,11 +107,21 @@ export class Spirits {
 
   /** Раз за круг музыки: самолёт в теме, когда побывали двое, со спортсменами или с плотниками по очереди, всадники в развитии. С белым квадратом вместе не бывают. */
   #due(now, part, crowd) {
-    if (!this.groups.length || crowd || (now < this.#rest && !this.#gift) || this.visits.some((v) => v.ray && v.raw < (this.film ? 20 : 36))) return false;
+    if (!this.groups.length || crowd || this.farm?.busy || (now < this.#rest && !this.#gift) || this.visits.some((v) => v.ray && v.raw < (this.film ? 20 : 36))) return false;
     const last = this.#kind, first = this.#first, kind = this.#gift ? this.#gift.kinds[0] : first ? this.#early : this.soon ? (this.#since >= 2 || !this.heroes.length ? this.groups[(this.groups.indexOf(this.last) + 1) % this.groups.length] : null) : part === 'тема' && this.count >= 2 ? (this.#flew !== 'carpenters' && now >= this.#nobridge ? 'carpenters' : 'plane') : part === 'развитие' ? 'riders' : null;
     if (kind !== last) this.#tries = [];
     this.#kind = kind;
     return !!kind && (this.#gift || first || this.soon || this.#rounds[kind === 'riders' ? kind : 'plane'] !== this.sound.now.way.round);
+  }
+  /** Трактор: раз за круг музыки, с роста, когда кто-то уже побывал и группы нет. */
+  #drive(lens, now, part, crowd, alone) {
+    if (!this.farm || this.farm.run) return false;
+    if (crowd) { this.farm.rest = now + 2 * BAR; return false; }
+    if (this.heroes.length && (!this.count || (!this.soon && part === 'вступление') || (this.soon && this.farm.rest && !this.#since))) return false;
+    const { far } = this.#hang.body, seen = (x, y, { depth }) => { const k = 1 - depth / far, [a, b] = this.#hang.screen([x * k, y * k, depth], lens); return a > 0 && a < lens.W && b > 0 && b < lens.H; };
+    if (alone > 2 || !this.farm.call(now, this.soon ? null : this.sound.now?.way.round ?? 0, { free: (q) => this.#empty(q), seen, dice: this.#dice })) return false;
+    if (!this.visits.length) this.voice.wake();
+    return true;
   }
   get #first() { return !this.soon && !this.#met && this.count >= (this.film ? 1 : 2) && (this.film || this.#hang.hung >= GROUP); }
   /** Одно место за кадр. false: сейчас негде, пусть придёт кто-то один. */
@@ -185,13 +201,16 @@ export class Spirits {
 
   // ---------- Место и дорога ----------
 
-  #free(plate) { return !this.visits.some((v) => v.plate === plate || v.other === plate); }
+  #empty(plate) { return !this.visits.some((v) => v.plate === plate || v.other === plate || v.place.fall?.plate === plate); }
+  #free(plate) { return this.farm?.plate !== plate && this.farm?.wait !== plate && !this.visits.some((v) => v.plate === plate || v.other === plate); }
 
   /** Места по порядку: другая пластина, кого ещё не было, жребий. */
   #choose(lens) {
     const { body } = this.#hang, seen = ({ edge: { plate }, first }) => { const k = 1 - plate.depth / body.far, [x, y] = this.#hang.screen([first.x * k, first.y * k, plate.depth], lens); return x > lens.W * 0.08 && x < lens.W * 0.92 && y > lens.H * 0.1 && y < lens.H * 0.88; };
     // Только те, что видны на экране. Первого всегда приносит квадрат.
-    const here = this.#places.filter((p) => this.#free(p.edge.plate) && (this.count || p.air) && seen(p)), heroes = new Set(here.map((p) => p.edge.hero));
+    // Поле занято машиной, выбор меньше: последний гость пропускает очередь, даже если больше некому.
+    const again = (this.farm?.plate || this.farm?.wait) && this.heroes.length > 1 ? this.#guest : null;
+    const here = this.#places.filter((p) => p.edge.hero !== again && this.#free(p.edge.plate) && (this.count || p.air) && seen(p)), heroes = new Set(here.map((p) => p.edge.hero));
     // Побывали все, для кого есть место: начинаем заново.
     if ([...heroes].every((h) => this.#came.has(h))) { const last = [...this.#came].at(-1); this.#came = new Set(heroes.size > 1 && last ? [last] : []); }
     const luck = new Map([...heroes, ...body.plates].map((k) => [k, this.#dice()])), groups = new Map();
@@ -293,6 +312,7 @@ export class Spirits {
 
   /** Пластину правят. poly: где она сейчас. Прячутся все, кто на ней, у неё на дороге или ещё в воздухе. */
   scare(plate, poly = null) {
+    this.farm?.scare(plate);
     const { plates } = this.#hang.body, over = (v) => plates.indexOf(plate) > plates.indexOf(v.plate);
     this.visits = this.visits.filter((v) => v.raw >= 0);
     for (const v of this.visits) {
@@ -302,10 +322,11 @@ export class Spirits {
     }
   }
   /** Все, кто был на пластине, уже спрятались. */
-  clear(plate) { return !this.visits.some((v) => v.plate === plate || v.other === plate); }
+  clear(plate) { return (this.farm?.clear(plate) ?? true) && !this.visits.some((v) => v.plate === plate || v.other === plate); }
   /** Правка закончена: места искать заново, сначала группам. */
   renew() {
     const { plates } = this.#hang.body, pairs = (list) => plates.flatMap((plate) => list.map((v) => [plate, v]));
+    this.farm?.renew();
     this.#places = []; this.#queue = []; this.#tries = []; this.#squads = { plane: [], riders: [], carpenters: [] }; this.#gift = null;
     this.#left = [...pairs(this.heroes), ...pairs(this.groups)]; this.#changed = true;
     this.#next = Math.min(this.#next, this.sound.step);
@@ -324,7 +345,8 @@ export class Spirits {
   #flee() {
     // Ещё не вышел: никто и не приходил.
     this.visits = this.visits.filter((v) => v.raw >= 0);
-    if (this.visits.some((v) => !v.fled)) this.voice.hush();
+    if (this.visits.some((v) => !v.fled) || (this.farm?.run && !this.farm.run.fled)) this.voice.hush();
+    this.farm?.flee();
     for (const v of this.visits) if (!v.fled) { v.from = this.#state(v); v.fled = true; }
   }
 
@@ -334,13 +356,14 @@ export class Spirits {
   toggle() { this.on = !this.on; this.#next = 0; this.count = 0; }
 
   press(id) {
+    this.farm?.press(id);
     for (const v of this.visits) {
       if (v.plate.id !== id || (v.raw < v.born && !v.squad) || v.fled || v.pos >= v.end) continue;
       v.held = true;
       if (v.raw >= v.born) v.sit ??= { from: this.sound.step, until: this.sound.step + 4, free: !!v.squad && (v.ride || v.raw < READY) };
     }
   }
-  lift() { for (const v of this.visits) v.held = false; }
+  lift() { this.farm?.lift(); for (const v of this.visits) v.held = false; }
   /** Арт потянули: вправо и вверх, радианы. */
   drag(dx, dy) { this.#pull[0] += dx; this.#pull[1] += dy; }
 
@@ -368,6 +391,7 @@ export class Spirits {
   /** Треугольники для View3d.spirits, после Hang.pose. */
   build() {
     this.#draw.clear(); this.people = []; this.#draw.sheet = this.#hang ? smooth(this.#hang.lay) : 0;
+    if (this.#hang?.view) this.farm?.draw(this.#draw, this.#hang.view.turn);
     for (const v of this.visits) if (v.raw >= 0) this.#show(v);
     return this.#draw.list;
   }
@@ -451,6 +475,6 @@ export class Spirits {
   /** Для показаний. */
   get note() {
     const who = this.visits.filter((v) => !v.squad || v.lead).map((v) => v.squad ? `${v.ride ? 'всадники' : v.crew ? 'плотники' : 'спортсмены'} ${v.squad}, ${(v.raw / 16).toFixed(1)}${v.sit ? ' сидят' : ''}` : `${v.hero.title} ${(v.raw / 16).toFixed(1)}${v.sit ? ' сидит' : ''}${v.fled ? ' уходит' : ''}`);
-    return `${who.join(', ') || 'никого'}\n${this.#why || 'выбирает место'}, мест ${this.#places.length}${this.groups.length ? `, для групп ${this.groups.map((v) => this.#squads[v].length).join(' и ')}` : ''}`;
+    return `${who.join(', ') || 'никого'}\n${this.#why || 'выбирает место'}, мест ${this.#places.length}${this.groups.length ? `, для групп ${this.groups.map((v) => this.#squads[v].length).join(' и ')}` : ''}${this.farm ? `\n${this.farm.note}` : ''}`;
   }
 }

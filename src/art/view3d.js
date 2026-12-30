@@ -54,13 +54,19 @@ void main() {
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
-/** Спириты: та же краска. vMark.z меньше нуля: мягкая тень, её сила в цвете. */
+/** Спириты: та же краска. vMark.z меньше нуля: мягкая тень, её сила в цвете. От -2 до -3: прозрачная краска, сила в дробной части. */
 const SPIRIT_FRAG = `
 precision highp float;
 varying vec3 vCol; varying vec3 vMark;
 uniform float uTime; uniform float uPx;
 ${NOISE}
 void main() {
+  if (vMark.z < -1.5) {
+    float rub = noise(vMark.xy * vec2(1.1, 16.0)) * 0.6 + fbm(vMark.xy * 2.6) * 0.8, a = -2.0 - vMark.z;
+    a *= mix(0.55 + rub * 0.65, 1.0, a);
+    gl_FragColor = vec4(clamp(vCol, 0.0, 1.0) * a, a);
+    return;
+  }
   if (vMark.z < 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, vCol.r); return; }
   vec2 p = vMark.xy + vMark.z * vec2(17.0, 29.0);
   float tooth = noise(p * vec2(1.1, 16.0)) * 0.6 + fbm(p * 2.6) * 0.8;

@@ -421,7 +421,7 @@ test('спириты в игре: косарь приходит, косит и �
       return 20 * Math.log10(d.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
     };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -431,10 +431,10 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
-      v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : 1, 0.6);
+      v.play(kind, 0.3, kind === 'note' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
       const again = new OfflineAudioContext(1, 72000, 48000), n = again.createBufferSource(), a = again.createBiquadFilter(), b = again.createBiquadFilter();
       n.buffer = await ctx.startRendering();
       for (const f of [a, b]) { f.type = 'highpass'; f.frequency.value = 450; }
@@ -542,6 +542,67 @@ test('спириты и правка: с пластины прячутся, ос
   body.restack(); s.hang.editing = false; s.spirits.renew();
   expect(body.plates.filter((p: { id: number }) => p.id !== 3).map((p: { poly: V[] }) => JSON.stringify(p.poly))).toEqual(rest);
   s.until(() => { s.hang.shutter(0, false, 1 / 60); return s.visit && s.visit !== him; }, 20);
+});
+
+test('трактор: пашет полосами, парит над полем, под пальцем стоит, след сходит сам', () => {
+  const s = scene(3, 'tractor'), { farm } = s.spirits;
+  s.until(() => farm.run?.pos >= 0);
+  const { run } = farm, { work, plate } = run, bar = 16;
+  // Поле: самая большая видимая. Полосы с сильной доли, вместе не дольше 8 тактов.
+  expect(plate.id).toBe(farm.fields[0].plate.id);
+  expect(work.lanes.length).toBeGreaterThanOrEqual(2);
+  expect(work.end).toBeLessThanOrEqual(8 * bar);
+  expect(run.start % bar).toBe(0);
+  for (const v of work.lanes) expect(v.at % (bar / 2)).toBe(0);
+  // Всё нарисованное не дальше края пластины и не ниже её лица.
+  let most = 0;
+  const check = () => {
+    const list = s.frame(), at = within(plate), thick = frameOf(plate).thick / 2;
+    let low = 1, out = 0;
+    for (let i = 0; i < list.length; i += 12) { const raw = list.slice(i, i + 3), { z } = at(raw), v = at(raw.map((m, k) => m - plate.normal[k] * z)); most = Math.max(most, z - thick); low = Math.min(low, z - thick); if (!inside(plate.poly, v.x, v.y, -1e-4)) out++; }
+    expect(low).toBeGreaterThan(0); expect(out).toBe(0);
+  };
+  while (run.pos < 40) check();
+  expect(most).toBeGreaterThan(0.02); expect(most).toBeLessThan(0.026);
+  // Коснулись: едет дальше. Держат: стоит, мотор стучит. Отпустили: снова в долю.
+  s.spirits.press(plate.id); for (let i = 0; i < 6; i++) check(); s.spirits.lift(); for (let i = 0; i < 30; i++) check();
+  expect(run.stop).toBeNull(); expect(run.offset).toBe(0);
+  s.spirits.press(plate.id); for (let i = 0; i < 80; i++) check();
+  const stood = run.pos, knocks = s.heard.length;
+  expect(run.stop).not.toBeNull();
+  for (let i = 0; i < 40; i++) check();
+  expect(run.pos).toBe(stood); expect(s.heard.length).toBeGreaterThan(knocks);
+  s.spirits.lift(); s.until(() => run.stop === null, 3);
+  expect(run.offset % 8).toBeCloseTo(0); expect(run.offset).toBeGreaterThan(0);
+  s.until(() => run.pos >= work.end, 40);
+  expect(farm.shown === null || !farm.busy).toBe(true);
+  expect(s.frame().length).toBeGreaterThan(0);
+  s.until(() => farm.run === null, 6);
+  expect(s.frame()).toHaveLength(0);
+  expect(s.heard.filter((h) => h.kind === 'turn').map((h) => h.k)).toEqual(work.lanes.slice(1).map((_: unknown, i: number) => i + 1));
+});
+
+test('трактор: ладонь, меню жителей и правка поля сразу убирают машину и след', () => {
+  for (const act of ['ладонь', 'меню', 'правка']) {
+    const s = scene(4, 'tractor'), { farm } = s.spirits;
+    s.until(() => farm.run?.pos > 40);
+    const { plate } = farm.run;
+    if (act === 'ладонь') s.hang.fold = 0.1; else if (act === 'меню') s.spirits.toggle(); else s.spirits.scare(plate);
+    for (let i = 0; i < 20; i++) s.frame();
+    expect(farm.run, act).toBeNull(); expect(s.frame(), act).toHaveLength(0); expect(plate.roof).toBe(0);
+  }
+});
+
+test('трактор и жители: на его пластину никто не встаёт, с группой не встречается', () => {
+  const s = scene(6, 'all'), { farm } = s.spirits;
+  let runs = 0, last: unknown = null;
+  for (let i = 0; i < 60 * 150; i++) {
+    s.frame();
+    if (farm.run && farm.run !== last) { last = farm.run; runs++; }
+    if (!farm.busy) continue;
+    for (const v of s.spirits.visits as { plate: unknown; squad?: number }[]) { expect(v.plate).not.toBe(farm.plate); expect(v.squad).toBeFalsy(); }
+  }
+  expect(runs).toBeGreaterThanOrEqual(2);
 });
 
 test('спириты в ролике: все успевают, кадры точно повторяют репетицию, к складыванию никого', () => {

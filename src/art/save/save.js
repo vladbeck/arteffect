@@ -2,7 +2,7 @@
 import { TEXT } from '../../texts';
 
 export class Save {
-  /** Готовое по режимам: { image, video }. */
+  /** Готовое по режимам: { image, video, guests }. guests: были ли жители. */
   made = { space: null, sheet: null };
   /** Что собирается сейчас и на сколько готово. */
   busy = null;
@@ -24,7 +24,7 @@ export class Save {
   update(hangs, flat) {
     if (!hangs) this.open = false;
     else if (this.#due) { this.open = true; this.#due = false; }
-    const mode = flat ? 'sheet' : 'space', ready = this.#fresh ?? (this.made[mode] ? mode : null);
+    const mode = flat ? 'sheet' : 'space', fits = (m) => m && this.made[m]?.guests === !!this.guests?.on, ready = fits(this.#fresh) ? this.#fresh : fits(mode) ? mode : null;
     const show = !hangs ? '' : this.busy ? 'busy' : !this.open ? '' : `${ready ? `ready ${ready}` : `ask ${mode}`} ${this.guests?.on ?? ''}`;
     if (show !== this.#shown) this.#draw(show, mode, ready);
     if (show === 'busy') this.#bar.style.setProperty('--k', String(this.busy.k));
@@ -76,7 +76,7 @@ export class Save {
       if (dead()) return;
       const made = await build({ ...parts, shot: snapshot({ ...parts.shot, place }), step: (k) => { busy.k = k; }, dead });
       if (dead()) return;
-      this.made[mode] = made; this.#fresh = mode; this.#due = true;
+      this.made[mode] = { ...made, guests: !!parts.shot.guests }; this.#fresh = mode; this.#due = true;
       this.spent = (performance.now() - from) / 1000;
     } catch (e) {
       console.warn('Не сохранилось:', e);

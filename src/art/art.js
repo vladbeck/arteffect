@@ -45,7 +45,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   let W = 1, H = 1, dpr = 1, running = false, clock = 0;
   let state = 'start'; // start, look, measure, picture, done, space
   let eye = photo ? photoEye(photo) : sharedEye(source), picture = null, frozen = null, hang = null, rest = 0, pulse = 0;
-  const save = new Save($('save'), (flat) => ({ shot: { flat, picture, lens: lens(), place: flat ? null : sharpest(eye, W / H) }, voices: picture.voices(), form: sound.form }));
+  const save = new Save($('save'), (flat) => ({ shot: { flat, picture, lens: lens(), place: flat ? null : sharpest(eye, W / H), guests: spirits?.on ? { only: guests } : null }, voices: picture.voices(), form: sound.form }));
   const gaze = { yaw: 0, pitch: 0 }; // куда смотрит мышь, когда вместо камеры фото
   /** Окно: есть ли оно, открылось ли, раскрылось ли, каким должно быть; сколько игрок водил телефоном; когда просили выбрать вид. */
   const glass = { on: false, open: 0, wide: 0, step: 0, moved: 0, asked: Infinity, first: false, through: false };

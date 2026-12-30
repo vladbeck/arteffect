@@ -14,18 +14,21 @@ export function opening(form) {
 
 /**
  * voices: фигуры для музыки. total: секунды. strikes: удары металла [{ at, voice, force }]. away: когда музыка уходит.
+ * scene: репетиция жителей { frames, fps, begin(sound), frame(t) }: их звуки попадают в ту же запись.
  * Возвращает { buffer, sound }: у sound потом спрашивают дыхание и ноты для каждого кадра.
  */
-export async function play({ voices, form, total, strikes, away }) {
+export async function play({ voices, form, total, strikes, away, scene = null }) {
   const ctx = new OfflineAudioContext(2, Math.round(total * RATE), RATE), sound = new Sound(ctx);
   const events = [...strikes.map(({ at, voice, force }) => [at, () => sound.metal.strike(voice, force)]), [away, () => sound.leave()]].sort((a, b) => a[0] - b[0]);
   sound.figures = () => voices;
   sound.clock = 0;
   sound.start(opening(form), form, LEAD);
-  for (let t = 0; t < total; t += SIX / 4) {
+  if (scene) { scene.begin(sound); for (let n = 0; n < scene.frames; n++) events.push([n / scene.fps, () => scene.frame(n / scene.fps)]); events.sort((a, b) => a[0] - b[0]); }
+  for (let t = 0, i = 0; t < total; t += SIX / 4) {
     while (events.length && events[0][0] <= t) { const [at, run] = events.shift(); sound.clock = at; run(); }
     sound.clock = t;
     sound.tick();
+    if (scene && ++i % 8 === 0) await scene.breathe();
   }
   const buffer = await ctx.startRendering(), fade = Math.round(RATE * SIX * BAR * 0.15);
   // Хвост зала доходит до нуля точно к концу такта.

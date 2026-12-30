@@ -6,17 +6,23 @@ import { AWAY, FLY, Hang, lookAt } from '../hang.js';
 import { Picture } from '../picture.js';
 import { BAR, SIX } from '../score.js';
 import { INK, back, out } from '../space.js';
+import { Spirits } from '../spirits/spirits.js';
 import { View3d } from '../view3d.js';
 
 export const W = 1080, H = 1920, FPS = 30;
 const BEAT = SIX * 4, TACT = SIX * BAR;
-export const FRAMES = Math.round(7 * TACT * FPS), LENGTH = FRAMES / FPS;
-/** Секунды. fold: сворачивается, shut: собрана. */
-export const AT = { fold: 5 * TACT, shut: 5 * TACT + 3 * BEAT };
+/** Секунды. fold: сворачивается, shut: собрана. С жителями арт висит дольше: last: новые уже не приходят, hide: прячутся, пока он не тронулся. */
+function plan(guests) {
+  const tacts = guests ? 11 : 7, frames = Math.round(tacts * TACT * FPS), fold = (tacts - 2) * TACT;
+  return { frames, length: frames / FPS, fold, shut: fold + 3 * BEAT, last: 6 * TACT, hide: fold - 0.36 };
+}
+const SILENT = { play() {}, wake() {}, hush() {} };
 /** Разойтись по слоям перед складыванием. */
 const LOOSEN = 0.2, SQUARE = 420, NAME = { y: 118, size: 58, late: 0.25, fade: 0.7 };
 /** Где на картинке подпись и сколько секунд арт к этому мигу висит. */
 const STILL = { y: 1742, size: 34, hung: 4 };
+/** Где искать миг с жителями, секунды, и как часто смотреть, кадры. */
+const MOMENT = { from: 5, to: 13, each: 5 };
 /** Важное ближе к середине: доли ширины и высоты. */
 const SAFE = [0.84, 0.6], TOOTH = 22, GRAIN = 0.035, SPACE_GRAIN = 0.075;
 const LEVEL = lookAt(0, 0), DOWN = lookAt(0, -1.4), CALM = { spot: [0, 0], haze: 0, reach: 1, rings: [] };
@@ -37,8 +43,8 @@ function copy(picture) {
 }
 
 /** Всё, что нужно от игры в миг нажатия. place: { canvas, part }: кадр места 9:16 и какую часть его высоты занимал экран. */
-export function snapshot({ flat, picture, lens, place }) {
-  return { flat, picture: copy(picture), lens: { ...lens }, place: flat ? null : place, plates: picture.plates() };
+export function snapshot({ flat, picture, lens, place, guests }) {
+  return { flat, guests, picture: copy(picture), lens: { ...lens }, place: flat ? null : place, plates: picture.plates() };
 }
 
 /** Холст с WebGL: один на ролик и картинку. */
@@ -53,10 +59,11 @@ export class Stage {
 }
 
 export class Reel {
-  #hang = null; #last = 0;
+  #hang = null; #last = 0; #spirits = null; #tape = []; #now = null;
 
-  constructor(stage, { flat, picture, lens, place, plates }, sound = null) {
-    this.stage = stage; this.flat = flat; this.plates = plates; this.sound = sound;
+  constructor(stage, { flat, picture, lens, place, plates, guests }) {
+    this.guests = guests; this.at = plan(guests); this.sound = null;
+    this.stage = stage; this.flat = flat; this.plates = plates;
     this.picture = copy(picture);
     const side = Math.sqrt(picture.aspect);
     if (flat) {
@@ -99,7 +106,7 @@ export class Reel {
 
   /** Удары металла, те же, что в игре: каждая фигура села, квадрат собран. */
   strikes(voices) {
-    const list = [{ at: AT.shut, voice: { id: -1, form: 'circle', x: 0.5, y: 0 }, force: 1 }];
+    const list = [{ at: this.at.shut, voice: { id: -1, form: 'circle', x: 0.5, y: 0 }, force: 1 }];
     const { order } = this.#raise(true);
     order.forEach((p, i) => list.push({ at: BEAT + i * this.#gap + FLY, voice: voices.find((v) => v.id === p.id), force: i === order.length - 1 ? 0.9 : 0.55 }));
     return list;
@@ -130,7 +137,7 @@ export class Reel {
 
   /** Три толчка по долям, как под ладонью. */
   #pull(t) {
-    const pull = clamp((t - AT.fold) / BEAT, 0, 3), k = pull % 1;
+    const pull = clamp((t - this.at.fold) / BEAT, 0, 3), k = pull % 1;
     return pull >= 3 ? 1 : (Math.floor(pull) + k * k * (3 - 2 * k)) / 3;
   }
 
@@ -155,48 +162,105 @@ export class Reel {
     return this.#flat(items, left > 0.001 ? this.picture.side * Math.sqrt(left) * (1 + 0.05 * breath) : 0);
   }
 
+  /** Репетиция для play: жители приходят и звучат вместе с музыкой, пульс и ноты каждого кадра записываются. null: их нет. */
+  rehearsal(breathe) {
+    if (!this.guests) return null;
+    let sound;
+    return {
+      frames: this.at.frames, fps: FPS, breathe,
+      begin: (s) => { sound = s; this.#spirits = new Spirits(s, this.guests.only, undefined, true); },
+      frame: (t) => { const now = { breath: sound.breath(), notes: sound.heard(), step: sound.step, time: t, now: sound.now }; this.#tape.push(now); this.#advance(t, now); },
+    };
+  }
+  /** Звук готов. После репетиции всё с начала: те же жители придут в те же мгновения. */
+  ready(sound) {
+   
+    if (!this.guests) return;
+    const reel = this, clock = { get step() { return reel.#now.step; }, get time() { return reel.#now.time; }, get now() { return reel.#now.now; }, when: (n) => sound.when(n), form: sound.form };
+    this.#raise(true); this.#last = 0;
+    this.#spirits = new Spirits(clock, this.guests.only, SILENT, true);
+  }
+
+  /** Всё, что меняется к секунде t, без рисования. */
+  #advance(t, { breath, notes }) {
+    const { fold, last, hide } = this.at, dt = t - this.#last, hang = this.#hang ?? this.#raise(true), spirits = this.#spirits;
+    this.#last = t;
+    if (this.flat && hang.stage === 'bloom') hang.lay = 1;
+    if (t < fold) for (const { id, vel } of notes) hang.sing(id, vel);
+    hang.step(dt, breath, this.flat ? DOWN : LEVEL);
+    if (t < fold && spirits) { spirits.on = t < hide; spirits.step(dt, { hang, lens: this.view, busy: t >= last, fps: 60 }); }
+    if (this.flat && t >= fold) return;
+    if (t >= fold - LOOSEN && hang.stage === 'hang') hang.shutter(this.flat ? 0 : this.#pull(t), true, dt);
+    hang.pose(LEVEL, this.view); // считает размер и цвет пластин
+  }
+
   /** Кадр в секунду t. Вызывать по порядку. */
   draw(t) {
-    const { gl, page } = this.stage, dt = t - this.#last, p = this.picture;
-    this.#last = t;
+    const { gl, page } = this.stage, p = this.picture;
     if (this.sound) this.sound.clock = t;
-    const breath = this.sound?.breath() ?? 0, notes = this.sound?.heard() ?? [];
-    const hang = this.#hang ?? this.#raise(true), pull = this.#pull(t);
-    if (this.flat && hang.stage === 'bloom') hang.lay = 1;
-    if (t < AT.fold) for (const { id, vel } of notes) hang.sing(id, vel);
-    hang.step(dt, breath, this.flat ? DOWN : LEVEL);
-    if (this.flat && t >= AT.fold) {
+    this.#now = this.#tape.shift() ?? { breath: this.sound?.breath() ?? 0, notes: this.sound?.heard() ?? [] };
+    this.#advance(t, this.#now);
+    const { breath } = this.#now, hang = this.#hang, pull = this.#pull(t);
+    if (this.flat && t >= this.at.fold) {
       // Лист складывается так же, как картина под ладонью.
       p.gather = pull;
       for (const f of p.figures) f.bump = hang.body.plates.find((q) => q.id === f.id).grow - 1;
       gl.draw(...this.#flat(p.scene(), p.square * (pull >= 1 ? 1 + 0.05 * breath : 1)), this.#world(t));
     } else if (this.flat && hang.stage === 'bloom') {
-      hang.pose(LEVEL, this.view); // считает размер и цвет пластин
       gl.draw(...this.#bloom(breath), this.#world(t));
-    } else {
-      if (t >= AT.fold - LOOSEN && hang.stage === 'hang') hang.shutter(this.flat ? 0 : pull, true, dt);
-      this.#pose(t);
-    }
+    } else this.#paint(t);
     page.drawImage(gl.canvas, 0, 0);
-    this.#name(H / 2 + SQUARE / 2 + NAME.y, NAME.size, smooth((t - AT.shut - NAME.late) / NAME.fade), ink);
+    this.#name(H / 2 + SQUARE / 2 + NAME.y, NAME.size, smooth((t - this.at.shut - NAME.late) / NAME.fade), ink);
     return page.canvas;
   }
 
-  #pose(t) {
-    const hang = this.#hang, lens = this.view;
-    hang.pose(LEVEL, lens);
-    this.stage.gl.draw(hang.plates, hang.view, this.#world(t, { white: this.flat ? 1 : smooth(hang.fold), grain: mix(SPACE_GRAIN, GRAIN, Math.max(hang.lay, hang.fold)), air: this.flat ? CALM : hang.air(lens) }));
+  /** Арт и жители, как их поставил Hang.pose. */
+  #paint(t) {
+    const hang = this.#hang, lens = this.view, { gl } = this.stage;
+    const world = this.#world(t, { white: this.flat ? 1 : smooth(hang.fold), grain: mix(SPACE_GRAIN, GRAIN, Math.max(hang.lay, hang.fold)), air: this.flat ? CALM : hang.air(lens) });
+    gl.draw(hang.plates, hang.view, world);
+    if (this.#spirits) gl.spirits(this.#spirits.build(), hang.view, world);
   }
 
   /** Готовый арт. На листе он точно такой, каким его сделали, в мире чуть повёрнут. */
-  still() {
-    const { gl, page } = this.stage;
-    this.#raise();
-    if (!this.flat) for (let t = 0; t < STILL.hung; t += 1 / FPS) this.#hang.step(1 / FPS, 0, LEVEL);
-    this.#pose(1);
+  async still(form, breathe) {
+    const { gl, page } = this.stage, moment = this.guests && (await this.#moment(form, breathe));
+    if (!moment) {
+      this.#spirits = null; this.#raise();
+      if (!this.flat) for (let t = 0; t < STILL.hung; t += 1 / FPS) this.#hang.step(1 / FPS, 0, LEVEL);
+      this.#hang.pose(LEVEL, this.view);
+    }
+    this.#paint(1);
     page.drawImage(gl.canvas, 0, 0);
     this.#name(STILL.y, STILL.size, 1, this.flat ? ink : `rgb(${PAPER.join()})`);
     return page.canvas;
+  }
+
+  /** Довести арт до кадра, где жителей видно больше всего. false: никто не пришёл. */
+  async #moment(form, breathe) {
+    const run = async (frames, see = () => {}) => {
+      let n = 0;
+      const clock = { get step() { return n / FPS / SIX; }, get time() { return n / FPS; }, when: (k) => k * SIX, form, now: { way: { part: 'тема', round: 0 } } }, hang = this.#raise();
+      const spirits = (this.#spirits = new Spirits(clock, this.guests.only, SILENT, true));
+      for (; n <= frames; n++) {
+        hang.step(1 / FPS, 0, this.flat ? DOWN : LEVEL);
+        spirits.step(1 / FPS, { hang, lens: this.view, busy: false, fps: 60 });
+        hang.pose(LEVEL, this.view);
+        see(n, spirits);
+        if (n % 8 === 0) await breathe();
+      }
+    };
+    const seen = [];
+    await run(MOMENT.to * FPS, (n, spirits) => {
+      if (n < MOMENT.from * FPS || n % MOMENT.each) return;
+      spirits.build();
+      const flies = spirits.visits.some((v) => (v.ray && v.raw >= 0 && v.raw < 36) || (v.air && v.raw >= 0 && v.raw < v.born));
+      seen.push({ n, many: flies ? 0 : spirits.people.filter((m) => !m.behind).length });
+    });
+    const most = Math.max(...seen.map((s) => s.many)), best = seen.filter((s) => s.many === most);
+    if (!most) return false;
+    await run(best[best.length >> 1].n);
+    return true;
   }
 
   #name(y, size, k, color) {

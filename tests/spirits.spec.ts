@@ -18,7 +18,7 @@ const rect = (x: number, y: number, w: number, h: number, a: number) => {
 const circle = (x: number, y: number, r: number) => Array.from({ length: 90 }, (_, i) => [x + r * Math.cos((i / 89) * 2 * Math.PI), y + r * Math.sin((i / 89) * 2 * Math.PI)]);
 
 /** Арт без экрана: снизу вверх, y вниз. Косарю хватает места на большом круге, на листе и на пластине перед ним. */
-function scene(seed: number, only: string | null = 'mower', plates: unknown[] | null = null) {
+function scene(seed: number, only: string | null = 'mower', plates: unknown[] | null = null, glass = lens) {
   const make = (id: number, form: string, poly: V[], rgb: V) => ({ id, form, poly, rgb, a: 0 });
   const hang = new Hang(plates ?? [
     make(0, 'rect', rect(-0.1, 0.35, 0.8, 0.6, 12), [178, 30, 28]),
@@ -28,7 +28,7 @@ function scene(seed: number, only: string | null = 'mower', plates: unknown[] | 
     make(4, 'rect', rect(-0.42, -0.3, 0.16, 0.3, 14), [222, 160, 20]),
     // Женщине с вёдрами: угол, под которым пластина другого цвета.
     ...(only === 'all' ? [make(5, 'rect', rect(0.3, 0.02, 0.3, 0.06, -4), [28, 104, 62])] : []),
-  ], lens, 0.4, lookAt(0, 0));
+  ], glass, 0.4, lookAt(0, 0));
   hang.open(0.2, 0.1);
   let t = 0, s = seed;
   const heard: { kind: string; t: number; k: number }[] = [];
@@ -522,6 +522,32 @@ test('спириты в игре: на белом листе остаются', 
   await page.screenshot({ path: 'test-results/shots/9-sheet.png' });
   expect(await get(page, (a) => a.spirits!.visits.length)).toBe(1);
   expect(errors).toEqual([]);
+});
+
+test('спириты в ролике: все успевают, кадры точно повторяют репетицию, к складыванию никого', () => {
+  // Как в ролике: арт виден целиком.
+  const TACT = SIX * 16, whole = { ...lens, f: 400, u: (390 * 400) / 731 }, run = () => {
+    const base = scene(5, 'all', null, whole), { hang } = base, log: string[] = [], came: [string, number][] = [];
+    let t = 0;
+    const clock = { get step() { return t / SIX; }, get time() { return t; }, when: (n: number) => n * SIX, form: { seed: 5 }, now: { way: { part: 'тема', round: 0 } } };
+    const film = new Spirits(clock, null, { play: (kind: string, at: number) => log.push(`${kind} ${at}`), wake() {}, hush() {} }, true), seen = new Set();
+    for (; t < 9 * TACT; t += 1 / 30) {
+      hang.step(1 / 30, 0.5, lookAt(0, 0));
+      film.on = t < 9 * TACT - 0.36;
+      film.step(1 / 30, { hang, lens: whole, busy: t >= 6 * TACT, fps: 60 });
+      hang.pose(lookAt(0, 0), whole);
+      log.push(film.build().join());
+      for (const v of film.visits as { raw: number; squad?: number }[]) if (v.raw >= 0 && !seen.has(v)) { seen.add(v); came.push([v.squad ? 'группа' : 'один', t]); }
+    }
+    expect(film.build()).toHaveLength(0);
+    return { log, came };
+  };
+  const a = run(), b = run();
+  expect(b.log).toEqual(a.log);
+  const when = (who: string) => a.came.filter(([w]) => w === who).map(([, t]) => t);
+  expect(when('один').length).toBeGreaterThanOrEqual(2);
+  expect(when('группа').length).toBeGreaterThanOrEqual(3);
+  expect(when('группа')[0]).toBeLessThan(5 * TACT);
 });
 
 test('спириты в игре: ?spirits=0 выключает', async ({ page }) => {

@@ -472,8 +472,15 @@ test('создание: арт сохраняется из мира и с лис
   await tip(page, false);
   await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей']);
   await lines.nth(0).click();
+  // Без жителей ролик другой: снова «Сохранить». Передумал: прежний на месте.
+  await lines.nth(2).click();
+  await free(page);
+  await expect(lines).toHaveText(['Сохранить', 'Позвать жителей']);
+  await lines.nth(1).click();
+  await free(page);
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Спрятать жителей']);
 
-  const got = await page.evaluate(async () => {
+  const look = () => page.evaluate(async () => {
     const w = window as unknown as Kept, { space, sheet } = w.sup.save.made;
     const about = async (m: { video: Blob | null; image: Blob }) => {
       const v = document.createElement('video');
@@ -491,15 +498,16 @@ test('создание: арт сохраняется из мира и с лис
       const sound = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await m.video!.arrayBuffer());
       const d = sound.getChannelData(0), loud = (a: number, b: number) => Math.max(...d.slice(a * 48000, b * 48000).map(Math.abs));
       const png = await createImageBitmap(m.image);
-      return { size: [v.videoWidth, v.videoHeight, png.width, png.height], video: v.duration, audio: sound.duration, middle: loud(5, 7), strike: loud(12.7, 13.2), end: loud(15.54, 15.56), first: await corner(0), last: await corner(15.4) };
+      return { size: [v.videoWidth, v.videoHeight, png.width, png.height], video: v.duration, audio: sound.duration, middle: loud(5, 7), strike: loud(v.duration - 2.88, v.duration - 2.38), end: loud(v.duration - 0.04, v.duration - 0.02), first: await corner(0), last: await corner(v.duration - 0.18) };
     };
     return { sent: w.sent, space: await about(space!), sheet: await about(sheet!) };
   });
+  const got = await look();
   expect(got.sent.map((s) => s.type)).toEqual(['video/mp4', 'image/png', 'video/mp4', 'video/mp4']);
   expect(got.sent[3].size).toBe(got.sent[0].size);
   for (const m of [got.space, got.sheet]) {
     expect(m.size).toEqual([1080, 1920, 1080, 1920]);
-    expect(m.video).toBeCloseTo(15.58, 1);
+    expect(m.video).toBeCloseTo(24.47, 1);
     expect(Math.abs(m.video - m.audio)).toBeLessThan(0.035);
     expect(m.middle).toBeGreaterThan(0.03);
     expect(m.strike).toBeGreaterThan(0.01);
@@ -513,6 +521,15 @@ test('создание: арт сохраняется из мира и с лис
   expect(Math.min(...got.space.first.corner)).toBeLessThan(200);
   // Оба начинаются с чёрного квадрата.
   for (const m of [got.space, got.sheet]) expect(Math.max(...m.first.middle)).toBeLessThan(40);
+
+  // Спрятали: ролик прежний, короткий.
+  await lines.nth(2).click();
+  await free(page);
+  await lines.first().click();
+  await expect(lines).toHaveText(['Видео', 'Картинка', 'Позвать жителей'], { timeout: 60_000 });
+  const alone = (await look()).space;
+  expect(alone.video).toBeCloseTo(15.58, 1);
+  expect(Math.max(...alone.last.middle)).toBeLessThan(40);
 
   // Сложили арт: файлов больше нет.
   await page.keyboard.down('c');

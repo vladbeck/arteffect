@@ -45,8 +45,8 @@ export class Voice {
     this.onPlay?.({ kind, t, k });
   }
   /** Ушли сразу: недозвучавшее стихает. */
-  hush() { this.out.gain.setTargetAtTime(0, this.sound.ctx.currentTime, 0.04); }
-  wake() { const g = this.out.gain, t = this.sound.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(1, t, 0.01); }
+  hush() { this.out.gain.setTargetAtTime(0, this.sound.time, 0.04); }
+  wake() { const g = this.out.gain, t = this.sound.time; g.cancelScheduledValues(t); g.setTargetAtTime(1, t, 0.01); }
 
   /** Шшх: поднимается к доле и обрывается на ней. */
   #hush(t) {

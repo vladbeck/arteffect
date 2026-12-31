@@ -429,19 +429,19 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из двадцати.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 20; i++) sum += await once(run); return sum / 20; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'facade', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'trunk', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
-  // Поезд большой гость: он громче остальных, но всё ещё тише касания.
-  const mean = db.touch.reduce((a, b) => a + b) / 4, train = db.quiet.splice(-5, 3), loud = Math.max(...db.quiet);
+  // Поезд и ствол архитектона громче остальных, но всё ещё тише касания.
+  const mean = db.touch.reduce((a, b) => a + b) / 4, train = db.quiet.splice(-6, 4), loud = Math.max(...db.quiet);
   expect(mean - Math.max(...train)).toBeGreaterThan(1); expect(mean - Math.min(...train)).toBeLessThan(7);
   expect(mean - loud).toBeGreaterThan(7);
   expect(mean - loud).toBeLessThan(14);
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'facade', 'trunk', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -795,6 +795,80 @@ test('снег: раз в три круга музыки, со второго, �
 
 /** Длинная пластина с путём, поперёк неё сверху ещё одна. */
 const railway = () => [[0, 0, 0.1, 0.92, 0.22, 14, [178, 30, 28]], [1, 0.05, 0.12, 0.12, 0.4, 10, [38, 86, 190]], [2, -0.1, -0.5, 0.5, 0.4, -6, [222, 160, 20]]].map(([id, x, y, w, h, a, rgb]) => ({ id, form: 'rect', poly: rect(x as number, y as number, w as number, h as number, a as number), rgb, a: 0 }));
+/** Широкое пологое ребро, перед ним пластина пониже. */
+const flat = () => [[0, rect(0.05, 0.3, 1.1, 0.5, -6), [222, 160, 20]], [1, rect(0.1, 0.4, 0.75, 0.3, 3), [178, 30, 28]], [2, rect(-0.35, -0.5, 0.2, 0.5, 12), [38, 86, 190]]].map(([id, poly, rgb]) => ({ id, form: 'rect', poly, rgb, a: 0 }));
+
+test('архитектон: растёт снизу вверх, пауза, ствол, свет по высоте, складывается, сквозь пластины не проходит', () => {
+  type Man = Seen & { visit: { hero: { title: string } } };
+  for (const press of [false, true]) {
+    const s = scene(5, 'tower', flat()), bodies = s.hang.body.plates, down = new Set<number>(), order: number[] = [];
+    s.until(() => s.spirits.visits.length === 2 && s.visit.raw >= 0);
+    const [guide, guest] = s.spirits.visits, { high, first } = guide.place, tall: Record<number, number> = {}, ids: Record<number, number> = {};
+    expect([3, 4, 5]).toContain(high);
+    let bad = 0, points = 0, ember = 0;
+    s.until(() => {
+      for (const at of press ? [40, 90] : []) if (guide.pos > at && !down.has(at)) { down.add(at); s.spirits.press(guide.plate.id); const was = guide.pos; for (let i = 0; i < 50; i++) s.frame(); expect(guide.pos - was).toBeLessThan(0.3); s.spirits.lift(); }
+      const list = s.frame();
+      expect(guest.pos).toBe(guide.pos); expect(s.spirits.visits).toHaveLength(2); expect(s.spirits.farm?.busy ?? false).toBe(false);
+      for (const m of s.spirits.people as Man[]) if (!m.behind) for (const q of bodies) if (q !== m.plate && !m.plate.under.includes(q) && touches(m, q, frameOf(q).thick)) bad++;
+      const own = within(guide.plate), beat = [30, 56, 62, 76, 100, 126].find((b) => Math.abs(guide.pos - b) < 0.12), now = new Set<number>();
+      let top = 0;
+      for (let i = 0; i < list.length; i += 12) {
+        const id = list[i + 11];
+        if (id < 201 || id > 221) continue;
+        const p = list.slice(i, i + 3); points++; now.add(id);
+        for (const q of bodies) { if (q === guide.plate) continue; const w = within(q)(p); if (Math.abs(w.z) < frameOf(q).thick / 2 && inside(q.poly, w.x, w.y)) bad++; }
+        const at = own(p); top = Math.max(top, (at.x - first.x) * Math.cos(first.up) + (at.y - first.y) * Math.sin(first.up));
+      }
+      for (const id of now) if (!order.includes(id)) order.push(id);
+      if (now.has(221)) ember++;
+      if (beat) { tall[beat] = top / TALL; ids[beat] = now.size; }
+      return guide.pos >= guide.end;
+    }, 60);
+    expect(bad).toBe(0); expect(points).toBeGreaterThan(5000); expect(ember).toBeGreaterThan(100);
+    // Брусья встают по порядку таблицы, красный последним.
+    expect(order).toHaveLength(21); expect(order).toEqual([...order].sort((a, b) => a - b));
+    // На паузе ничего не растёт, ствол удваивает силуэт, потом башня пропадает.
+    expect(ids[56]).toBe(18); expect(ids[62]).toBe(18); expect(tall[62]).toBeLessThan(high * 0.7);
+    expect(tall[76] / high).toBeGreaterThan(0.95); expect(tall[76] / high).toBeLessThan(1.1); expect(ids[76]).toBe(21); expect(ids[126]).toBeLessThan(4);
+    if (press) continue;
+    const mine = s.heard.filter((h) => h.t >= s.clock.when(guide.start) && h.t < s.clock.when(guide.start + guide.end)).map((h) => ({ ...h, at: Math.round(h.t / SIX - guide.start) }));
+    expect(mine.filter((h) => h.kind === 'trunk').map((h) => h.at)).toEqual([64]);
+    expect(mine.filter((h) => h.at > 54 && h.at < 64)).toHaveLength(0); expect(mine.filter((h) => h.at > 68 && h.at < 96)).toHaveLength(0);
+    const light = mine.filter((h) => h.kind === 'facade');
+    expect(light.map((h) => h.at)).toEqual(Array.from({ length: 16 }, (_, i) => 96 + i)); expect(light[8].k).toBe(Math.max(...light.map((h) => h.k)));
+    expect(mine.filter((h) => h.kind === 'pebble')).toHaveLength(16);
+  }
+  // Ладонь: складывается за 0,3 секунды. Нет пологого ребра: нет и башни.
+  const s = scene(12, 'tower', flat());
+  s.until(() => s.visit?.pos > 80, 40);
+  s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
+  expect(s.frame()).toHaveLength(0);
+  const none = scene(5, 'tower', [{ id: 0, form: 'rect', poly: rect(0, 0, 0.9, 0.9, 45), rgb: [178, 30, 28], a: 0 }]);
+  for (let i = 0; i < 60 * 15; i++) none.frame();
+  expect(none.spirits.visits).toHaveLength(0);
+});
+
+test('архитектон: раз в два круга, в росте или теме, один на сцене', () => {
+  let came = 0;
+  for (const seed of [6, 21, 44]) {
+    const s = scene(seed, null, flat()), rounds: number[] = [], STAGES = ['вступление', 'рост', 'тема', 'развитие', 'пауза', 'возврат'];
+    let was: unknown = null;
+    for (let i = 0; i < 60 * 330; i++) {
+      const beat = Math.floor(s.clock.step / 16), at = beat % 48;
+      s.clock.now = { way: { part: STAGES[at < 4 ? 0 : at < 12 ? 1 : at < 24 ? 2 : at < 36 ? 3 : at < 40 ? 4 : 5], round: Math.floor(beat / 48) } };
+      const part = s.clock.now.way.part;
+      s.frame();
+      const men = s.spirits.visits as { tower?: boolean; squad?: number; scene?: boolean; raw: number }[], mine = men.filter((v) => v.tower);
+      if (!mine.length) continue;
+      if (mine[0] !== was) { was = mine[0]; rounds.push(s.clock.now.way.round); came++; expect(['рост', 'тема']).toContain(part); }
+      expect(men.length).toBeLessThanOrEqual(3); expect(s.spirits.farm?.busy ?? false).toBe(false);
+    }
+    for (let i = 1; i < rounds.length; i++) expect(rounds[i] - rounds[i - 1]).toBeGreaterThanOrEqual(2);
+  }
+  expect(came).toBeGreaterThanOrEqual(3);
+});
+
 test('поезд: от края до края, за них не выглядывает, дыма под верхней пластиной нет', () => {
   for (const seed of [3, 8, 21]) {
     const s = scene(seed, 'train', railway());

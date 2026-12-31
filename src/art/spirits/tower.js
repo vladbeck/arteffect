@@ -1,0 +1,139 @@
+// Архитектон: белый город-башня вырастает из ребра, стоит, звучит и складывается обратно. Рост человека = 1, шаги в шестнадцатых.
+// Замысел: docs/geometry/GEOMETRY.md, часть 2. Единственный гость с настоящим объёмом.
+import { PAPER, PIGMENTS } from '../compose.js';
+import { SIX } from '../score.js';
+import { PARENT } from './child.js';
+import { stance } from './draw.js';
+import { TALL, box, nearest } from './edges.js';
+import { apart } from '../space.js';
+
+const { red, blue, lemon, pink, navy, black, green } = PIGMENTS, RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+/** Высота в ростах: берём самую большую, которая помещается. Таблица нарисована для 5. */
+const SIZES = [5, 4, 3], FULL = 5, LEAN = 25 * RAD;
+/** Тон лица по рядам: 0 задний, 3 передний. Теневая грань на лице. */
+const TONE = [0.66, 0.8, 0.91, 1.02], EDGE = 0.42;
+/** Человек на экране около 27 точек: уже 4 точек брусок и уже 1,5 точки грань не видны. */
+const THIN = 0.15, LINE = 0.055;
+/** Начало роста, ствол, свет, складывание, конец. */
+const GROW = 16, LIGHT = 96, FOLD = 112, GONE = 128, LAST = 136;
+export const END = 141, TRUNK = GROW + 48;
+
+/** Из docs/geometry/architecton.json. at: шестнадцатая от начала второго такта, light: когда на него приходит свет, fold: когда складывается. */
+const BARS = [
+  // x, z, ширина, глубина, низ, верх, at, ряд, light, fold
+  [0, 0, 3.4, 0.8, 0, 0.22, 0, 2, 0, 15], [0.1, 0, 2.5, 0.7, 0.22, 0.5, 4, 2, 0, 14],
+  [-0.62, 0.02, 0.5, 0.5, 0.5, 2.5, 8, 1, 4, 13], [0.62, 0.02, 0.46, 0.5, 0.5, 2, 12, 1, 12, 12],
+  [-1.08, 0.05, 0.36, 0.42, 0.22, 1.5, 16, 2, 2, 11], [1.05, 0.05, 0.34, 0.42, 0.22, 1.2, 18, 2, 14, 10],
+  [-1.45, 0.1, 0.26, 0.36, 0.22, 0.85, 20, 3, 1, 9], [1.4, 0.1, 0.24, 0.36, 0.22, 0.65, 22, 3, 15, 9],
+  [0, 0.24, 1.9, 0.16, 1.05, 1.19, 24, 3, 5, 8], [-0.86, -0.05, 0.14, 0.4, 0.5, 2.05, 26, 1, 3, 8],
+  [0.9, -0.05, 0.12, 0.4, 0.5, 1.65, 28, 1, 13, 7], [0.45, 0.2, 0.9, 0.16, 1.6, 1.72, 30, 3, 12, 7],
+  [-0.42, 0.32, 0.17, 0.2, 0.5, 1, 32, 3, 5, 6], [-0.17, 0.32, 0.17, 0.2, 0.5, 1.3, 33, 3, 7, 6],
+  [0.08, 0.32, 0.17, 0.2, 0.5, 1.55, 34, 3, 9, 5], [0.33, 0.32, 0.17, 0.2, 0.5, 0.95, 35, 3, 11, 5],
+  [-0.27, 0.14, 0.14, 0.5, 0.5, 3.1, 36, 2, 6, 4], [0.31, 0.14, 0.12, 0.5, 0.5, 2.7, 38, 2, 10, 3],
+  [0, -0.02, 0.42, 0.5, 0.5, 4.1, 48, 0, 8, 2], [0.03, -0.02, 0.24, 0.34, 4.1, 4.55, 50, 1, 8, 1],
+  // Красный вдвое шире, чем на эскизе: на телефоне он был бы меньше трёх точек.
+  [0.03, 0.02, 0.18, 0.16, 4.55, 5, 52, 3, 8, 0],
+].map(([x, z, wide, deep, from, to, at, row, light, fold], i) => ({ x, z, wide, deep, from, to, at, row, light, fold, i, flat: wide > (to - from) * 1.5, red: to === 5 }));
+
+/** Нота по высоте верха: выше брус, выше нота. */
+const tops = [...new Set(BARS.map((b) => b.to))].sort((a, b) => a - b), note = (b) => Math.round((tops.indexOf(b.to) / (tops.length - 1)) * 9);
+
+const SIDE = { arml: [-0.1, 0.74, -0.18, 0.46], armr: [0.1, 0.74, 0.18, 0.46] };
+/** Смотрит вверх: голова откинута. */
+const LOOK = { ...PARENT.poses.stand, left: [-0.075, 0.34, -0.095, 0.8], right: [0.075, 0.34, 0.055, 0.8], head: [-0.045, 0.91] };
+const poses = { ...PARENT.poses, look: { ...LOOK, ...SIDE }, point: { ...LOOK, arml: SIDE.arml, armr: [0.09, 0.74, 0.34, 1.06] } };
+/** Двое у подножия. Первый несёт и саму башню. */
+export const GUIDE = { ...PARENT, title: 'архитектон', poses, prop: tower, colors: [blue, lemon, PAPER, black, green], parts: PARENT.parts.map((p) => ({ ...p, color: { left: blue, arml: blue, right: lemon, armr: lemon }[p.name] ?? p.color })) };
+export const GUEST = { ...PARENT, title: 'зритель', poses, colors: [pink, navy, PAPER, black, red] };
+
+/** Силуэт ступенчатой горой, в ростах: слева, справа, снизу, сверху. */
+export const outline = (k) => [[-1.7, 1.7, 0.04, 0.9], [-1.3, 1.25, 0.04, 1.55], [-0.98, 0.98, 0.04, 2.55], [-0.4, 0.42, 0.04, 3.15], [-0.24, 0.24, 0.04, 5.05]].map((r) => r.map((v) => Math.max(v * k, v === 0.04 ? 0.04 : -9)));
+/** Где стоят двое: от середины башни. */
+export const beside = (high) => 1.7 * (high / FULL) + 0.55;
+
+/** Места на прямых верхних рёбрах с наклоном до 25 градусов. Башня стоит на пластине, поэтому мешают только те, что ближе к зрителю. */
+export function lots(edge) {
+  const out = [], front = edge.body.plates.filter((q) => q.layer > edge.plate.layer), free = (p, r) => { const b = box(p, r); return front.every((q) => apart(b, q.poly, Math.min(q.margin, 0.006))); };
+  for (const side of edge.sides) {
+    if (Math.abs(nearest(side.up - Math.PI / 2)) > LEAN) continue;
+    for (const high of SIZES) {
+      const half = (beside(high) + 0.45) * TALL, shape = outline(high / FULL);
+      let found = 0;
+      for (let d = half; d <= side.long - half; d += TALL * 0.3) {
+        const s = side.from + d, first = edge.at(s);
+        if (!shape.every((r) => free(first, r))) continue;
+        const men = [1, -1].map((k) => edge.stop(s + k * beside(high) * TALL));
+        if (men.every(Boolean)) { out.push({ edge, s, way: 1, first, high, prior: high, men, top: box(first, [0, 0.1, 0, high])[3] }); found++; }
+      }
+      if (found) break;
+    }
+  }
+  return out;
+}
+
+/** Ход двоих и все звуки. */
+export function building() {
+  const person = (at, up) => [{ at, pose: 'stand', in: 0 }, { at: at + 2, pose: 'stand', in: 1 }, { at: at + 4, pose: 'stand' }, { at: GROW + 16, pose: 'look' }, ...(up ? [{ at: TRUNK + 6, pose: 'point' }, { at: LIGHT - 8, pose: 'look' }] : []), { at: GONE, pose: 'stand' }, { at: LAST, pose: 'stand', in: 1 }, { at: LAST + 2, pose: 'stand', in: 0 }];
+  const sounds = [];
+  for (const b of BARS) if (b.at !== 48) sounds.push({ at: GROW + b.at, kind: 'stone', k: note(b) });
+  sounds.push({ at: TRUNK, kind: 'trunk', shake: 0.45 });
+  // Свет: на одну шестнадцатую одна нота, самый высокий брус. Обратно так же.
+  for (let n = 0; n < 16; n++) {
+    const best = (key) => BARS.filter((b) => b[key] === n).sort((a, b) => b.to - a.to)[0], lit = best('light'), down = best('fold');
+    sounds.push({ at: LIGHT + n, kind: 'facade', k: note(lit) }, { at: FOLD + n, kind: 'pebble', k: note(down) });
+  }
+  return { men: [person(4, true), person(8, false)], sounds, end: END };
+}
+
+/** Сколько бруса выросло: маленький перелёт и возврат. */
+function grown(b, pos) {
+  const long = b.at === 48 ? 2 : 1, t = (pos - GROW - b.at) / long, down = (pos - FOLD - b.fold) / 1;
+  if (t <= 0 || down >= 1) return 0;
+  const up = t >= 1.8 ? 1 : t < 1 ? 1.07 * smooth(t) : 1 + 0.07 * (1 - smooth((t - 1) / 0.8));
+  return down > 0 ? 1 - smooth(down) : up;
+}
+
+/** Рисует первый из двоих. left: 1 всё на месте, 0 уже нет: складывается в линию. */
+function tower(v, f, out, left) {
+  if (left <= 0 || v.pos < 0) return;
+  const { high, first } = v.place, k = high / FULL, st = stance(f, first), { sheet } = out, N = st.N;
+  // Коснулись пластины: дрожь идёт от основания к верху.
+  const shy = (y) => Math.sin(Math.PI * clamp(v.crouch * 1.7 - (y / FULL) * 0.7, 0, 1)) * 0.07 * (0.3 + y / FULL);
+  const put = (x, y, z) => { const a = x * k + shy(y); return st.foot.map((m, i) => m + st.T[i] * a + st.U[i] * y * k + N[i] * z * k * TALL * 0.5); };
+  const tint = (c, tone) => c.map((m, i) => Math.min(250, m * tone * (c === PAPER ? mix(1, [0.83, 0.82, 0.8][i], sheet) : 1)));
+  const T = st.T.map((m) => m / TALL), L = T.map((m) => -m), U = st.U.map((m) => m / Math.hypot(...st.U));
+  const quad = (pts, n, rgb, w, h, id) => out.shape(pts, n, rgb, [[0, 0], [w, 0], [w, h], [0, h]], id);
+  // План основания: линия по ребру.
+  const plan = Math.min(smooth(v.pos / 12), 1 - smooth((v.pos - GONE) / 6)) * left;
+  if (plan > 0.01) quad([put(-1.7, 0, 0.37), put(-1.7 + 3.4 * plan, 0, 0.37), put(-1.7 + 3.4 * plan, 0.09, 0.37), put(-1.7, 0.09, 0.37)], N, tint(PAPER, 1.02), 3.4, 0.09, 200);
+  let top = 0;
+  for (const b of BARS) {
+    const g = grown(b, v.pos) * left;
+    if (g <= 0.01) continue;
+    const wide = Math.max(b.wide, Math.min(0.22, THIN / k)), thick = b.to - b.from, [x0, x1] = [b.x - wide / 2, b.x + wide / 2], z1 = b.z + b.deep / 2, z0 = b.z - b.deep / 2;
+    // Лежачий растёт вбок, стоячий вверх. Основание и ступень поднимаются из ребра.
+    const lying = b.flat && b.i > 1, X1 = lying ? x0 + wide * g : x1, Y0 = b.from, Y1 = lying ? b.to : b.from + thick * g;
+    top = Math.max(top, Y1);
+    const past = v.pos - LIGHT - b.light, warm = b.red || past < 0 ? 0 : smooth(past / 0.5) * (1 - smooth((past - 1.2) / 2.2));
+    const base = b.red ? red : PAPER, face = tint(base, b.red ? 1.05 : TONE[b.row]).map((m, i) => mix(m, lemon[i], warm)), dark = tint(base, EDGE).map((m, i) => mix(m, lemon[i] * 0.5, warm));
+    const line = b.flat ? clamp(thick * 0.24, LINE / k, thick * 0.5) : clamp(wide * 0.2, LINE / k, wide * 0.42), id = 201 + b.i;
+    if (b.flat) {
+      const y = Math.min(Y1, Y0 + line);
+      quad([put(x0, y, z1), put(X1, y, z1), put(X1, Y1, z1), put(x0, Y1, z1)], N, face, wide, thick, id);
+      quad([put(x0, Y0, z1), put(X1, Y0, z1), put(X1, y, z1), put(x0, y, z1)], N, dark, wide, line, id);
+    } else {
+      quad([put(x0, Y0, z1), put(x1 - line, Y0, z1), put(x1 - line, Y1, z1), put(x0, Y1, z1)], N, face, wide, thick, id);
+      quad([put(x1 - line, Y0, z1), put(x1, Y0, z1), put(x1, Y1, z1), put(x1 - line, Y1, z1)], N, dark, line, thick, id);
+    }
+    // Верх светлее лица, правый борт самый тёмный.
+    quad([put(x0, Y1, z1), put(X1, Y1, z1), put(X1, Y1, z0), put(x0, Y1, z0)], U, tint(base, 1.04), wide, b.deep, id);
+    quad([put(X1, Y0, z1), put(X1, Y0, z0), put(X1, Y1, z0), put(X1, Y1, z1)], T, tint(base, 0.5), b.deep, thick, id);
+    quad([put(x0, Y0, z0), put(x0, Y0, z1), put(x0, Y1, z1), put(x0, Y1, z0)], L, tint(base, TONE[b.row] * 0.86), b.deep, thick, id);
+    quad([put(X1, Y0, z0), put(x0, Y0, z0), put(x0, Y1, z0), put(X1, Y1, z0)], N.map((m) => -m), tint(base, 0.6), wide, thick, id);
+  }
+  // Одна мягкая тень от всей башни.
+  if (top > 0.6) { const { ranked } = v.edge.body; out.shadow({ foot: st.foot, N, T: st.T.map((m) => m * 2.4 * k), U: st.U.map((m) => m * top * k) }, ranked.filter((q) => q.layer < v.plate.layer).reverse(), v.turn, 0.75 * left); }
+}

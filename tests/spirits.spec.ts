@@ -429,7 +429,7 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из двадцати.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 20; i++) sum += await once(run); return sum / 20; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'facade', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'trunk', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'shove', 'poise', 'crash', 'dawn', 'sunrise', 'facade', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'trunk', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -441,7 +441,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'facade', 'trunk', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'shove', 'poise', 'crash', 'dawn', 'sunrise', 'facade', 'trunk', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -926,6 +926,71 @@ test('«Зеркальная струя»: арки смыкаются, шпил
   }
 });
 
+/** Горка: угол наверху справа или слева. */
+const hill = (lean: number, high = 0.16) => [[0, rect(0, 0.1, 0.8, 0.55, 5), [168, 174, 176]], [1, rect(0, 0.1, 0.4, high, lean), [28, 104, 62]]].map(([id, poly, rgb]) => ({ id, form: 'rect', poly, rgb, a: 0 }));
+test('солнце: катят по долям, сползли, сорвался, тишина, всходит из-за ребра, тонкую пластину снизу не выдаёт, ладонь прячет', () => {
+  for (const [lean, high, press] of [[22, 0.16, false], [-22, 0.05, false], [22, 0.05, true]] as [number, number, boolean][]) {
+    const s = scene(5, 'sun', hill(lean, high));
+    s.until(() => s.spirits.visits.length === 3 && s.visit.raw >= 0);
+    const [lead] = s.spirits.visits, { place, plate } = lead, up = [Math.cos(place.first.up), Math.sin(place.first.up)];
+    // Арт покачивается: оси пластины каждый кадр свои.
+    const disc = (list: number[]) => { const out: V[] = [], home = within(plate); for (let i = 0; i < list.length; i += 12) if (list[i + 11] === 230) { const v = list.slice(i, i + 3), { z } = home(v), p = home(v.map((m, k) => m - plate.normal[k] * z)); out.push([(p.x - place.low.x) / TALL, (p.y - place.low.y) / TALL, p.x, p.y]); } return out; };
+    const height = (p: V) => p[0] * up[0] + p[1] * up[1], along = (p: V) => (p[0] * up[1] - p[1] * up[0]) * -place.up, mid = (P: V[], of: (p: V) => number) => (Math.min(...P.map(of)) + Math.max(...P.map(of))) / 2;
+    const x: Record<number, number> = {}, y: Record<number, number> = {};
+    let hidden = 0, bad = 0, held = false, faces = 0;
+    s.until(() => {
+      const P = disc(s.frame()), { pos } = lead, beat = [14, 34, 38.5, 54, 84, 96, 111.9].find((b) => Math.abs(pos - b) < 0.12);
+      if (P.length && beat) { x[beat] = mid(P, along); y[beat] = Math.max(...P.map(height)); }
+      if (pos > 70 && pos < 79.9) hidden += P.length;
+      // Всходит только над ребром, своей пластины не касается.
+      if (pos > 80 && pos < 112) for (const p of P) if (height(p) < -0.01) bad++;
+      if (pos > 66.6 && pos < 70) for (const p of P) if (inside(plate.poly, p[2], p[3], 0.0005)) bad++;
+      if (pos > 125 && pos < 127) faces = (s.spirits.people as Seen[]).filter((m) => Math.sign(m.face) === place.up).length;
+      if (press && !held && pos > 94) {
+        held = true; s.spirits.press(plate.id);
+        for (let i = 0; i < 40; i++) s.frame();
+        const before = Math.max(...disc(s.frame()).map(height)), was = lead.pos;
+        for (let i = 0; i < 30; i++) s.frame();
+        expect(lead.pos).toBeCloseTo(was, 3); expect(Math.max(...disc(s.frame()).map(height))).toBeCloseTo(before, 3);
+        s.spirits.lift();
+      }
+      return lead.pos >= lead.end;
+    }, 60);
+    expect(hidden).toBe(0); expect(bad).toBe(0); expect(faces).toBe(3);
+    expect(x[34]).toBeGreaterThan(x[14] + 1); expect(x[38.5]).toBeLessThan(x[34] - 0.1); expect(x[54]).toBeCloseTo(place.len, 1);
+    expect(y[54]).toBeCloseTo(2, 1); expect(y[96]).toBeGreaterThan(y[84]); expect(y[111.9]).toBeGreaterThan(2.3); expect(x[96]).toBeLessThan(2.1);
+    if (press) continue;
+    const mine = s.heard.filter((h) => h.t >= s.clock.when(lead.start) - 1e-6 && h.t < s.clock.when(lead.start + lead.end)).map((h) => ({ ...h, at: Math.round(h.t / SIX - lead.start) }));
+    expect(mine.filter((h) => h.kind === 'shove').map((h) => h.at)).toEqual([8, 16, 20, 24, 28, 32, 36, 40, 44]);
+    expect(mine.filter((h) => h.at > 68 && h.at < 80)).toHaveLength(0);
+    expect(mine.filter((h) => h.kind === 'dawn').map((h) => h.at)).toEqual([80, 88, 96, 104]);
+    expect(mine.filter((h) => h.kind === 'sunrise').map((h) => h.at)).toEqual([112]);
+  }
+  const s = scene(5, 'sun', hill(22));
+  s.until(() => s.visit?.pos > 30);
+  s.spirits.toggle();
+  for (let i = 0; i < 24; i++) s.frame();
+  expect(s.spirits.visits).toHaveLength(0);
+});
+
+test('солнце и архитектон: по одному за круг, каждый не чаще раза в два круга', () => {
+  let suns = 0, both = 0;
+  for (const seed of [6, 21]) {
+    const s = scene(seed, null, [...flat().slice(0, 2), { id: 2, form: 'rect', poly: rect(0, 0.95, 0.4, 0.12, 22), rgb: [28, 104, 62], a: 0 }]), log: [string, number][] = [];
+    let was: unknown = null;
+    for (let i = 0; i < 60 * 430; i++) {
+      const beat = Math.floor(s.clock.step / 16), at = beat % 48;
+      s.clock.now = { way: { part: ['вступление', 'рост', 'тема', 'развитие', 'пауза', 'возврат'][at < 4 ? 0 : at < 12 ? 1 : at < 24 ? 2 : at < 36 ? 3 : at < 40 ? 4 : 5], round: Math.floor(beat / 48) } };
+      s.frame();
+      const v = (s.spirits.visits as { tower?: boolean; place: { kind: string } }[]).find((m) => m.tower);
+      if (v && v.place !== was) { was = v.place; log.push([v.place.kind === 'sun' ? 'sun' : 'tower', s.clock.now.way.round]); }
+    }
+    log.forEach(([kind, round], i) => { const last = log.slice(0, i).filter((v) => v[0] === kind).at(-1); if (last) expect(round - last[1]).toBeGreaterThanOrEqual(2); if (i) expect(round).toBeGreaterThan(log[i - 1][1]); });
+    suns += log.filter((v) => v[0] === 'sun').length; if (new Set(log.map((v) => v[0])).size === 2) both++;
+  }
+  expect(suns).toBeGreaterThan(0); expect(both).toBeGreaterThan(0);
+});
+
 test('архитектон: раз в два круга, в росте или теме, один на сцене, три постройки по очереди', () => {
   let came = 0;
   const kinds = new Set<string>();
@@ -937,7 +1002,7 @@ test('архитектон: раз в два круга, в росте или т
       s.clock.now = { way: { part: STAGES[at < 4 ? 0 : at < 12 ? 1 : at < 24 ? 2 : at < 36 ? 3 : at < 40 ? 4 : 5], round: Math.floor(beat / 48) } };
       const part = s.clock.now.way.part;
       s.frame();
-      const men = s.spirits.visits as { tower?: boolean; place: { kind: string }; squad?: number; scene?: boolean; raw: number }[], mine = men.filter((v) => v.tower);
+      const men = s.spirits.visits as { tower?: boolean; place: { kind: string }; squad?: number; scene?: boolean; raw: number }[], mine = men.filter((v) => v.tower && v.place.kind !== 'sun');
       if (!mine.length) continue;
       if (mine[0] !== was) { was = mine[0]; seen.push(mine[0].place.kind); kinds.add(mine[0].place.kind); rounds.push(s.clock.now.way.round); came++; expect(['рост', 'тема']).toContain(part); }
       expect(men.length).toBeLessThanOrEqual(3); expect(s.spirits.farm?.busy ?? false).toBe(false);
@@ -1237,7 +1302,7 @@ test('спириты в ролике: все успевают, кадры точ
 test('ролик: каждый большой гость успевает, кадры повторяют репетицию, звук тот же, к складыванию никого', () => {
   type Act = { from: number; to: number } | null;
   const TACT = SIX * 16, whole = { ...lens, f: 400, u: (390 * 400) / 731 };
-  const sites: Record<string, unknown[] | null> = { child: null, cow: null, seesaw: tilted(), kite: null, tractor: null, seeder: null, harvester: null, train: railway(), tower: flat(), gosprom: flat(), stream: flat() };
+  const sites: Record<string, unknown[] | null> = { child: null, cow: null, seesaw: tilted(), kite: null, tractor: null, seeder: null, harvester: null, train: railway(), tower: flat(), gosprom: flat(), stream: flat(), sun: hill(22) };
   for (const [star, plates] of Object.entries(sites)) {
     const hide = 11 * TACT - 0.36, run = () => {
       const { hang } = scene(5, 'all', plates, whole), log: string[] = [], heard: string[] = [];
@@ -1261,6 +1326,8 @@ test('ролик: каждый большой гость успевает, ка�
     expect(b.log, star).toEqual(a.log);
     expect(a.act, star).toBeTruthy(); expect(a.seen).toBe(star);
     expect(a.act!.from, star).toBeLessThanOrEqual(3 * 16); expect(a.act!.to * SIX, star).toBeLessThanOrEqual(hide);
+    // В настоящем ролике гость выходит со второго такта: на историю 141 шаг.
+    if (star === 'sun') expect(a.act!.to - a.act!.from).toBeLessThanOrEqual(141);
     expect(a.solo, star).toBeLessThanOrEqual(1); expect(a.torn).toBe(false);
     expect(new Set(a.heard).size, star).toBeGreaterThan(1);
   }

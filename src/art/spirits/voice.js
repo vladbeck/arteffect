@@ -1,12 +1,12 @@
 // Динамик телефона почти не играет ниже 450 Гц, поэтому у низких звуков есть призвуки выше.
 // Звуки спиритов: тише касания, в ряду текущей музыки, не больше трёх сразу. Заводятся заранее, поэтому попадают точно в долю.
-const MOST = 3;
+const MOST = 3, mix = (a, b, t) => a + (b - a) * t;
 /** Нижняя ступень металла у каждой формы, как в metal.js. */
 const BASE = { tri: 10, rect: -5, strip: 5, line: 5, circle: -2, half: -2 };
 /** Тихая подкладка уступает последнее место ударам в долю. */
 const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'motor', 'patter', 'stroll', 'soar', 'flake']);
-/** Поезд, всадники и ствол архитектона звучат целиком: в счёт трёх голосов не идут и никому не уступают. */
-const GRAND = new Set(['rail', 'clank', 'express', 'gallop', 'trunk']);
+/** Поезд, всадники, ствол архитектона и восход звучат целиком: в счёт трёх голосов не идут и никому не уступают. */
+const GRAND = new Set(['rail', 'clank', 'express', 'gallop', 'trunk', 'dawn', 'sunrise']);
 
 export class Voice {
   onPlay = null;
@@ -28,7 +28,7 @@ export class Voice {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (!metal.tune || (!GRAND.has(kind) && this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0))) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, axe: 0.18, split: 0.5, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.3, stook: 0.25, thud: 0.12, sheaf: 0.24, stone: 0.12, span: 0.16, join: 0.2, drop: 0.12, purl: 0.6, pebble: 0.1, facade: 0.13, seed: 0.12, sprout: 0.12, grain: 0.22, snap: 0.1, flake: 0.3, shovel: 0.24, flop: 0.3 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, axe: 0.18, split: 0.5, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.3, stook: 0.25, thud: 0.12, sheaf: 0.24, stone: 0.12, span: 0.16, join: 0.2, drop: 0.12, purl: 0.6, shove: 0.25, crash: 0.5, pebble: 0.1, facade: 0.13, seed: 0.12, sprout: 0.12, grain: 0.22, snap: 0.1, flake: 0.3, shovel: 0.24, flop: 0.3 }[kind] ?? long;
     if (!GRAND.has(kind)) this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -68,6 +68,11 @@ export class Voice {
     else if (kind === 'join') this.#join([0, 1, 3].map((n) => metal.tune(-5, k + n) * 2), t);
     else if (kind === 'drop') this.#drop(metal.tune(5, k), t);
     else if (kind === 'purl') this.#purl(t, 0.62);
+    else if (kind === 'shove') this.#shove(metal.tune(-5, k) * 2, t);
+    else if (kind === 'poise') this.#poise(metal.tune(10, 4) * 2, t, long);
+    else if (kind === 'crash') this.#crash(metal.tune(-5, 0), t);
+    else if (kind === 'dawn') this.#dawn(metal.tune(5, k) * 2, t, long);
+    else if (kind === 'sunrise') for (const n of [0, 2, 4, 7]) for (const [ratio, level, sec] of [[1, 0.0066, 2.2], [2, 0.0047, 1.5], [4, 0.0018, 0.8]]) this.#hit(metal.tune(5, n) * 2 * ratio, t, sec, level);
     else if (kind === 'pebble') this.#stone(metal.tune(-5, k) * 2, t, 0.6);
     else if (kind === 'facade') this.#facade(metal.tune(-5, k) * 2, t);
     else if (kind === 'trunk') this.#trunk((n) => metal.tune(-5, n), t);
@@ -255,6 +260,28 @@ export class Voice {
   #purl(t, long) {
     const n = 11;
     this.#noise(t, long + 0.05, 5200, 1.6, (g) => { g.setValueAtTime(0.0001, t); for (let i = 1; i <= n; i++) g.linearRampToValueAtTime(i === n ? 0.0001 : 0.014 + 0.013 * ((i * 7) % 5) / 4, t + (i * long) / n); });
+  }
+  /** Толкнули тяжёлый круг: мягкий низкий удар. На телефоне его слышно призвуками. */
+  #shove(f, t) {
+    for (const [ratio, level, sec] of [[1, 0.017, 0.3], [2, 0.014, 0.26], [4, 0.0095, 0.18]]) this.#osc(f * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + 0.012); g.exponentialRampToValueAtTime(0.0001, end); });
+    this.#noise(t, 0.16, 1500, 0.8, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.034, t + 0.02); g.exponentialRampToValueAtTime(0.0001, t + 0.15); });
+  }
+  /** Круг замер на углу: тихая высокая нота дрожит всё чаще и обрывается. */
+  #poise(f, t, long) {
+    this.#osc(f, t, long, (g, end) => {
+      g.setValueAtTime(0, t);
+      for (let at = t + 0.09, up = true; at < end - 0.03; at += mix(0.11, 0.045, (at - t) / long), up = !up) g.linearRampToValueAtTime(up ? 0.0145 : 0.004, at);
+      g.linearRampToValueAtTime(0, end);
+    });
+  }
+  /** Упал далеко внизу: глухо, без звона. */
+  #crash(f, t) {
+    for (const [ratio, level, sec] of [[1, 0.0155, 0.5], [2, 0.0117, 0.4], [4.1, 0.0098, 0.26]]) this.#osc(f * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + 0.008); g.exponentialRampToValueAtTime(0.0001, end); });
+    this.#noise(t, 0.4, 620, 0.7, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.047, t + 0.01); g.exponentialRampToValueAtTime(0.0001, t + 0.38); });
+  }
+  /** Восход: чистый тон из тишины, без удара. Полный к первой доле, там его подхватит аккорд. */
+  #dawn(f, t, long) {
+    for (const [ratio, level] of [[1, 0.0085], [2, 0.005]]) this.#osc(f * ratio, t, long + 0.5, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + long); g.exponentialRampToValueAtTime(0.0001, end); });
   }
   /** Свет коснулся бруса: та же нота чище и дольше, камень запел. */
   #facade(f, t) {

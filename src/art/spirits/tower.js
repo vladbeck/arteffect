@@ -13,7 +13,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 /** Высота в ростах: берём самую большую, которая помещается. Таблица нарисована для 5. */
-const SIZES = [5, 4, 3], FULL = 5, LEAN = 25 * RAD;
+const SIZES = [5, 4, 3], FULL = 5, LEAN = 30 * RAD;
 /** Тон лица по рядам: 0 задний, 3 передний. Теневая грань на лице. */
 const TONE = [0.66, 0.8, 0.91, 1.02], EDGE = 0.42;
 /** Человек на экране около 27 точек: уже 4 точек брусок и уже 1,5 точки грань не видны. */
@@ -89,7 +89,7 @@ export const outline = ({ shape }, k) => shape.map(([a, b, top]) => [a * k, b * 
 /** Где стоят двое: от середины башни. */
 const beside = (plan, high) => plan.half * (high / FULL) + plan.aside;
 
-/** Места на прямых верхних рёбрах с наклоном до 25 градусов. Башня стоит на пластине, поэтому мешают только те, что ближе к зрителю. */
+/** Места на прямых верхних рёбрах с наклоном до 30 градусов. Башня стоит на пластине, поэтому мешают только те, что ближе к зрителю. */
 export function lots(edge, kind) {
   const plan = PLANS[kind], out = [], front = edge.body.plates.filter((q) => q.layer > edge.plate.layer), free = (p, r) => { const b = box(p, r); return front.every((q) => apart(b, q.poly, Math.min(q.margin, 0.006))); };
   for (const side of edge.sides) {

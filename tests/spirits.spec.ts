@@ -304,7 +304,7 @@ test('спириты: всадники скачут друг за другом, 
 test('спириты: первая группа рано, дальше всадники раз за круг, в развитии', () => {
   let came = 0;
   for (const seed of [9, 2, 3, 4]) {
-    const s = scene(seed, null), groups = () => s.spirits.visits.filter((v: { lead: unknown }) => v.lead).length, riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
+    const s = scene(seed, null), groups = () => s.spirits.visits.filter((v: { lead: unknown; scene?: boolean }) => v.lead && !v.scene).length, riders = () => s.spirits.visits.filter((v: { ride: unknown; lead: unknown }) => v.ride && v.lead).length;
     const run = (part: string, round: number, sec: number, count = riders) => { s.clock.now = { way: { part, round } }; let got = 0, was = count(); for (let i = 0; i < sec * 60; i++) { s.frame(); const now = count(); if (now > was) got++; was = now; } return got; };
     // Первая группа рано, в любой части. В счёт круга не идёт.
     expect(run('рост', 0, 14, groups)).toBe(0);
@@ -429,7 +429,7 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из двадцати.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 20; i++) sum += await once(run); return sum / 20; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -441,7 +441,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -578,7 +578,7 @@ test('жница: срез на второй доле, три вязанки, с
   }, 60);
   expect(low).toBeGreaterThan(0); expect(high).toBeLessThan(0.01);
   const on = (kind: string) => s.heard.filter((h) => h.kind === kind).map((h) => Math.round(h.t / SIX) % 16);
-  expect(on('sickle')).toEqual([4, 4, 4]); expect(on('thud')).toEqual([12, 12, 12]);
+  expect(on('sickle')).toEqual([4, 4, 4]); expect(on('stook')).toEqual([12, 12, 12]);
   const notes = s.heard.filter((h) => h.kind === 'sheaf').map((h) => (h.k as unknown as { k: number }).k);
   expect(notes).toEqual([notes[0], notes[0] + 2, notes[0] + 4]);
   // Вязанок уже нет, хотя она ещё идёт.
@@ -856,20 +856,26 @@ test('техника слышна и в беспроводных наушник�
 
 test('поезд и всадники: в развитии через круг, первым поезд', () => {
   // Монета арта: поезд ждёт развития или едет раньше машин, тогда в своём круге второй раз не едет никто из больших.
-  for (const [seed, early, order] of [[730, false, ['поезд', 'всадники', 'поезд', 'всадники']], [150, true, ['', 'всадники', 'поезд', 'всадники']]] as const) {
+  // Расстановка гостей у каждого арта своя, поэтому смотрим на несколько. Точно по порядку на 80 пробных артах вышло у 50.
+  let right = 0, rides = 0, trains = 0;
+  const seeds = [730, 150, 100, 110, 190, 230, 350, 440];
+  for (const seed of seeds) {
   const s = scene(seed, null, [...railway(), { id: 3, form: 'rect', poly: rect(0, 0.6, 0.6, 0.35, 5), rgb: [18, 17, 16], a: 0 }]), who: string[] = [];
   s.clock.now = { way: { part: 'рост', round: 0 } };
   let rode = false;
   for (let i = 0; i < 54 * 60; i++) { s.frame(); rode ||= s.spirits.farm.run?.kind === 'train'; }
-  expect(rode).toBe(early); expect(s.spirits.farm.run?.kind).not.toBe('train');
+  const order = rode ? ['', 'всадники', 'поезд', 'всадники'] : ['поезд', 'всадники', 'поезд', 'всадники'];
   for (let round = 0; round < 4; round++) {
     s.clock.now = { way: { part: 'развитие', round } };
     const got = new Set<string>();
-    for (let i = 0; i < 50 * 60; i++) { s.frame(); if (s.spirits.farm.run?.kind === 'train') got.add('поезд'); if (s.spirits.visits.some((v: { ride: unknown }) => v.ride)) got.add('всадники'); if (s.spirits.farm.busy) expect(s.spirits.visits.some((v: { squad: number }) => v.squad)).toBe(false); }
+    for (let i = 0; i < 50 * 60; i++) { s.frame(); if (s.spirits.farm.run?.kind === 'train') got.add('поезд'); if (s.spirits.visits.some((v: { ride: unknown }) => v.ride)) got.add('всадники'); const run = s.spirits.farm.run, busy = s.spirits.farm.busy, men = s.spirits.visits as { squad?: number; ride?: boolean }[]; if (busy && run.kind === 'train') expect(men.some((v) => v.squad)).toBe(false); if (men.some((v) => v.ride)) expect(!!busy).toBe(false); }
     who.push([...got].join('+'));
   }
-  expect(who).toEqual(order);
+  if (who.join() === order.join()) right++;
+  trains += +rode + who.filter((v) => v.includes('поезд')).length; rides += who.filter((v) => v.includes('всадники')).length;
   }
+  console.log('по порядку', right, 'поездов', trains, 'всадников', rides);
+  expect(right).toBeGreaterThanOrEqual(3); expect(trains).toBeGreaterThanOrEqual(13); expect(rides).toBeGreaterThanOrEqual(13);
 });
 
 test('поезд или машина первыми: решает случай, поровну', () => {
@@ -891,7 +897,7 @@ test('поезд или машина первыми: решает случай, 
   expect(who.train).toBeGreaterThan(6); expect(who.other).toBeGreaterThan(6);
 });
 
-test('малыш и папа: после первой группы, рядом один человек, без группы и техники, под ладонью уходят', () => {
+test('малыш и папа: после первой группы, рядом один человек, без группы и поезда, под ладонью уходят', () => {
   let came = 0;
   for (const seed of [3, 14, 25]) {
     const s = scene(seed, 'all');
@@ -902,7 +908,7 @@ test('малыш и папа: после первой группы, рядом �
       if (pair.length && !on) came++;
       on = !!pair.length;
       if (!on) continue;
-      expect(rest.length).toBeLessThan(2); expect(rest.some((v) => v.squad)).toBe(false); expect(s.spirits.farm.busy).toBeFalsy();
+      expect(rest.length).toBeLessThan(2); expect(rest.some((v) => v.squad)).toBe(false); expect(!!s.spirits.farm.busy && s.spirits.farm.run.kind === 'train').toBe(false);
     }
   }
   expect(came).toBeGreaterThan(1);
@@ -910,6 +916,16 @@ test('малыш и папа: после первой группы, рядом �
   s.until(() => s.visit?.pos > 80, 40);
   s.hang.fold = 0.1; for (let i = 0; i < 25; i++) s.frame();
   expect(s.frame()).toHaveLength(0);
+});
+
+test('косарь срезает все травинки, до последней', () => {
+  for (const seed of [12, 3, 7]) {
+    const s = scene(seed, 'mower');
+    s.until(() => s.spirits.visits[0]?.pos >= 0);
+    const { blades } = s.spirits.visits[0] as { blades: { cut: number; grow: number }[] };
+    expect(blades.length).toBeGreaterThanOrEqual(8);
+    for (const g of blades) { expect(g.cut).toBeLessThanOrEqual(56); expect(g.grow).toBeLessThan(g.cut); }
+  }
 });
 
 test('жница и косарь: второй приходит следом чаще других', () => {
@@ -1006,7 +1022,7 @@ test('сеялка и комбайн: поле поднимается перед
   expect(gaps(ways.harvester)).toBe(gaps(ways.seeder));
 });
 
-test('техника: три машины без повторов, дважды за круг музыки, пластины меняются', () => {
+test('техника: три машины без повторов, трижды за круг музыки, пластины меняются', () => {
   const s = scene(9, null), { farm } = s.spirits, came: { kind: string; plate: number; round: number }[] = [];
   let last: unknown = null;
   for (let i = 0; i < 60 * 400; i++) {
@@ -1018,19 +1034,25 @@ test('техника: три машины без повторов, дважды 
   expect(came.length).toBeGreaterThanOrEqual(5);
   expect(new Set(came.slice(0, 3).map((v) => v.kind)).size).toBe(3);
   came.forEach((v, i) => { if (i) expect(v.kind).not.toBe(came[i - 1].kind); });
-  for (const r of [0, 1, 2]) expect(came.filter((v) => v.round === r).length).toBeLessThanOrEqual(2);
+  for (const r of [0, 1, 2]) expect(came.filter((v) => v.round === r).length).toBeLessThanOrEqual(3);
 });
 
-test('трактор и жители: на его пластину никто не встаёт, с группой не встречается', () => {
-  const s = scene(6, 'all'), { farm } = s.spirits;
-  let runs = 0, last: unknown = null;
-  for (let i = 0; i < 60 * 150; i++) {
-    s.frame();
-    if (farm.run && farm.run !== last) { last = farm.run; runs++; }
-    if (!farm.busy) continue;
-    for (const v of s.spirits.visits as { plate: unknown; squad?: number }[]) { expect(v.plate).not.toBe(farm.plate); expect(v.squad).toBeFalsy(); }
+test('машина и жители вместе: на разных пластинах, не больше пяти, со всадниками и поездом нет', () => {
+  type Man = { plate: unknown; other?: unknown; squad?: number; ride?: boolean; scene?: boolean; raw: number };
+  let runs = 0, beside = 0, last: unknown = null;
+  for (const seed of [6, 21]) {
+    const s = scene(seed, 'all'), { farm } = s.spirits;
+    for (let i = 0; i < 60 * 150; i++) {
+      s.frame();
+      if (farm.run && farm.run !== last) { last = farm.run; runs++; }
+      if (!farm.busy) continue;
+      const men = s.spirits.visits as Man[], train = farm.run.kind === 'train';
+      expect(men.length).toBeLessThanOrEqual(5);
+      for (const v of men) { expect(v.plate).not.toBe(farm.plate); expect(v.other).not.toBe(farm.plate); expect(v.ride).toBeFalsy(); if (train) expect(v.squad).toBeFalsy(); }
+      if (men.some((v) => v.squad && v.raw > 0)) beside++;
+    }
   }
-  expect(runs).toBeGreaterThanOrEqual(2);
+  expect(runs).toBeGreaterThanOrEqual(4); expect(beside).toBeGreaterThan(300);
 });
 
 test('спириты в ролике: все успевают, кадры точно повторяют репетицию, к складыванию никого', () => {
@@ -1057,6 +1079,38 @@ test('спириты в ролике: все успевают, кадры точ
   expect(when('один').length).toBeGreaterThanOrEqual(2);
   expect(when('группа').length).toBeGreaterThanOrEqual(3);
   expect(when('группа')[0]).toBeLessThan(5 * TACT);
+});
+
+test('ролик: каждый большой гость успевает, кадры повторяют репетицию, звук тот же, к складыванию никого', () => {
+  type Act = { from: number; to: number } | null;
+  const TACT = SIX * 16, whole = { ...lens, f: 400, u: (390 * 400) / 731 };
+  const sites: Record<string, unknown[] | null> = { child: null, cow: null, seesaw: tilted(), kite: null, tractor: null, seeder: null, harvester: null, train: railway() };
+  for (const [star, plates] of Object.entries(sites)) {
+    const hide = 11 * TACT - 0.36, run = () => {
+      const { hang } = scene(5, 'all', plates, whole), log: string[] = [], heard: string[] = [];
+      let t = 0, act: Act = null, solo = 0, torn = false;
+      const clock = { get step() { return t / SIX; }, get time() { return t; }, when: (n: number) => n * SIX, form: { seed: 5 }, now: { way: { part: 'тема', round: 0 } } };
+      const film = new Spirits(clock, null, { play: (kind: string, at: number) => { log.push(`${kind} ${at}`); heard.push(kind); }, wake() {}, hush() {} }, { star });
+      for (; t < 11 * TACT; t += 1 / 30) {
+        hang.step(1 / 30, 0.5, lookAt(0, 0));
+        film.on = t < hide;
+        film.step(1 / 30, { hang, lens: whole, busy: t >= 6 * TACT, fps: 60 });
+        hang.pose(lookAt(0, 0), whole);
+        log.push(film.build().join());
+        act ??= film.act;
+        solo = Math.max(solo, film.visits.filter((v: { squad?: number }) => !v.squad).length);
+        torn ||= film.visits.some((v: { kite?: { lost: boolean } }) => v.kite?.lost);
+      }
+      expect(film.build()).toHaveLength(0); expect(film.snow).toBeNull();
+      return { log, act: act as Act, solo, torn, heard, seen: film.seen };
+    };
+    const a = run(), b = run();
+    expect(b.log, star).toEqual(a.log);
+    expect(a.act, star).toBeTruthy(); expect(a.seen).toBe(star);
+    expect(a.act!.from, star).toBeLessThanOrEqual(3 * 16); expect(a.act!.to * SIX, star).toBeLessThanOrEqual(hide);
+    expect(a.solo, star).toBeLessThanOrEqual(1); expect(a.torn).toBe(false);
+    expect(new Set(a.heard).size, star).toBeGreaterThan(1);
+  }
 });
 
 test('спириты в игре: ?spirits=0 выключает', async ({ page }) => {

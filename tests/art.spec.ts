@@ -87,6 +87,17 @@ test('создание: картина, ладонь, место, возврат
   expect(errors).toEqual([]);
 });
 
+test('создание: ссылка ?art пропускает вступление и ничего не запоминает', async ({ page }) => {
+  await page.goto('/?test=1&art');
+  await expect(page.getByRole('button', { name: 'Пройти вступление' })).toBeVisible();
+  await page.getByRole('button', { name: 'Включить визор' }).click();
+  await until(page, "a.state === 'look'");
+  expect(await page.evaluate(() => localStorage.getItem('arteffect-intro'))).toBeNull();
+  await page.goto('/?test=1');
+  await expect(page.getByRole('button', { name: 'Включить визор' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Пройти вступление' })).toHaveCount(0);
+});
+
 test('создание: «Пройти вступление» начинает сначала', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('arteffect-intro', '1'));
   await page.goto('/?test=1');
@@ -430,6 +441,31 @@ async function tip(page: Page, down: boolean) {
   await until(page, down ? 'a.hang.lay === 1' : 'a.hang.lay === 0', 6000);
 }
 
+test('создание: телефон подняли со стола, арт не складывается, пока камера не открылась', async ({ page }) => {
+  const errors = await hung(page);
+  await until(page, 'a.hang.hung > 2');
+  await tip(page, true);
+  // Лежит на столе: камера закрыта. Подняли, а она всё ещё закрыта.
+  await page.keyboard.down('c');
+  await page.waitForTimeout(2000);
+  await tip(page, false);
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate("[sup.hang.stage, sup.hang.fold]")).toEqual(['hang', 0]);
+  // Мелькнул свет и снова темно: ещё не ладонь.
+  await page.keyboard.up('c');
+  await page.waitForTimeout(300);
+  await page.keyboard.down('c');
+  await page.waitForTimeout(2200);
+  expect(await page.evaluate("[sup.hang.stage, sup.hang.fold]")).toEqual(['hang', 0]);
+  // Камера открыта: ладонь снова складывает арт.
+  await page.keyboard.up('c');
+  await page.waitForTimeout(1500);
+  await page.keyboard.down('c');
+  await until(page, "a.hang.stage === 'shut'", 6000);
+  await page.keyboard.up('c');
+  expect(errors).toEqual([]);
+});
+
 test('создание: висящий арт можно править, пластина едет за пальцем и меняет форму', async ({ page }) => {
   const errors = await hung(page);
   await until(page, 'a.hang.hung > 2');
@@ -575,7 +611,8 @@ test('создание: арт сохраняется из мира и с лис
   expect(got.sent[3].size).toBe(got.sent[0].size);
   for (const m of [got.space, got.sheet]) {
     expect(m.size).toEqual([1080, 1920, 1080, 1920]);
-    expect(m.video).toBeCloseTo(24.47, 1);
+    // С длинным гостем на два такта дольше.
+    expect(Math.min(Math.abs(m.video - 24.47), Math.abs(m.video - 28.91))).toBeLessThan(0.05);
     expect(Math.abs(m.video - m.audio)).toBeLessThan(0.035);
     expect(m.middle).toBeGreaterThan(0.03);
     expect(m.strike).toBeGreaterThan(0.01);
@@ -618,11 +655,13 @@ test('создание: без кодирования звука остаётс�
   await expect(lines).toHaveText(['Картинка', 'Спрятать жителей', 'Выключить музыку'], { timeout: 20_000 });
   await lines.first().click();
   await expect(lines).toHaveText(['Картинка', 'Спрятать жителей', 'Выключить музыку']);
-  // Второй режим: нажали и сразу закрыли ладонью.
-  await tip(page, true);
+  // Без жителей картинка другая, её надо собрать: нажали и сразу закрыли ладонью.
+  await lines.nth(1).click();
+  await free(page);
+  await expect(lines.first()).toHaveText('Сохранить');
   await lines.first().click();
-  await tip(page, false);
   await page.keyboard.down('c');
+  expect(await page.evaluate(() => !!(window as unknown as Kept).sup.save.busy), 'сборка ещё идёт').toBe(true);
   await until(page, "a.hang.stage === 'shut'");
   await page.keyboard.up('c');
   await until(page, "a.state === 'look'", 6000);

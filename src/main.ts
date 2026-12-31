@@ -19,7 +19,9 @@ const debug = params.get('debug') === '1';
 const desktop = params.get('test') === '1' || (navigator.maxTouchPoints === 0 && matchMedia('(pointer: fine)').matches);
 /** Вступление пройдено: со старта сразу к созданию. */
 const PASSED = 'arteffect-intro';
+/** ?art: ссылка сразу к созданию. Телефон от неё ничего не запоминает: по обычному адресу вступление останется. */
 const passed = () => {
+  if (params.has('art')) return true;
   try {
     return localStorage.getItem(PASSED) === '1';
   } catch {

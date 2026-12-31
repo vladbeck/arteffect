@@ -7,7 +7,9 @@ import { LEAD, drawTrain, dress, rails, trip } from './train.js';
 
 const BAR = 16, FADE = 2 * BAR, AHEAD = 0.2, FLEE = 0.3, HOLD = 0.3, REST = 2 * BAR;
 export const MACHINES = ['tractor', 'seeder', 'harvester'];
-const NAMES = { tractor: 'трактор', seeder: 'сеялка', harvester: 'комбайн', train: 'поезд' }, LATE = new Set(['развитие', 'возврат']);
+const NAMES = { tractor: 'трактор', seeder: 'сеялка', harvester: 'комбайн', train: 'поезд' };
+/** Три машины за круг. Где может начаться вторая и где третья. */
+const LATE = new Set(['развитие', 'возврат']), TURNS = [null, new Set(['тема', ...LATE]), LATE];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Farm {
@@ -18,8 +20,8 @@ export class Farm {
   rest = 0;
   #round = null; #times = 0; #list = null; #rails = null; #hang = null; #last = null; #bag = []; #kind = null;
 
-  /** kinds: кто приезжает. inTurn: по порядку, иначе вразнобой. */
-  constructor(sound, voice, kinds = MACHINES, inTurn = false) { this.sound = sound; this.voice = voice; this.kinds = kinds; this.inTurn = inTurn; }
+  /** kinds: кто приезжает. inTurn: по порядку, иначе вразнобой. longest: сколько шагов на поле, не больше. */
+  constructor(sound, voice, kinds = MACHINES, inTurn = false, longest = undefined) { this.longest = longest; this.sound = sound; this.voice = voice; this.kinds = kinds; this.inTurn = inTurn; }
 
   begin(hang) { this.drop(); this.#hang = hang; this.#list = this.#rails = null; this.#round = null; this.#last = null; this.wait = null; this.rest = 0; }
   drop() { if (this.run) this.run.plate.roof = 0; this.run = null; }
@@ -61,8 +63,7 @@ export class Farm {
   call(now, round, part, { free, seen, dice }) {
     this.wait = null;
     if (this.run || now < this.rest) return false;
-    // Две за круг: вторая ближе к концу.
-    if (round !== null && round === this.#round && (this.#times > 1 || !LATE.has(part))) return false;
+    if (round !== null && round === this.#round && !TURNS[this.#times]?.has(part)) return false;
     // Со всеми по кругу. Негде ехать: дальше по очереди.
     if (this.#next(dice) === 'train') { const go = this.express(now, { free, seen, dice }); if (go || (!this.wait && this.kinds.length > 1)) this.#bag.shift(); return go; }
     if (!this.fields.length) { this.why = 'поля нет'; return false; }
@@ -70,7 +71,7 @@ export class Farm {
     if (!here.length) { this.why = 'поле не в кадре'; return false; }
     // Все места заняты: ждёт лучшего, новые на эту пластину уже не встают.
     if (!open.length) { this.wait = here[0].plate; this.why = 'ждёт, пока уйдут с поля'; return false; }
-    const other = open.filter((f) => f.plate !== this.#last), list = other.length ? other : open, field = this.#last ? list[Math.floor(dice() * list.length)] : list[0], kind = this.#next(dice), work = plough(field, dice, kind);
+    const other = open.filter((f) => f.plate !== this.#last), list = other.length ? other : open, field = this.#last ? list[Math.floor(dice() * list.length)] : list[0], kind = this.#next(dice), work = plough(field, dice, kind, this.longest);
     if (!work) return false;
     const lead = kind === 'tractor' ? 0 : BAR, start = (Math.floor(now / BAR) + 1) * BAR + lead;
     if (lead) work.dots = seeds(work, this.#beat(start), dice);

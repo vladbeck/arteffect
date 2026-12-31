@@ -1,6 +1,6 @@
 // Картинка и ролик: рисует, считает звук, кодирует. Всё на телефоне, наружу ничего не уходит. Загружается по нажатию «Сохранить».
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, canEncodeAudio, canEncodeVideo } from 'mediabunny';
-import { FPS, H, Reel, Stage, W } from './reel.js';
+import { FPS, H, Reel, Stage, W, cast } from './reel.js';
 import { RATE, play } from './music.js';
 
 const VIDEO = { codec: 'avc', bitrate: 9e6 }, AUDIO = { codec: 'aac', bitrate: 192e3 };
@@ -18,6 +18,7 @@ export async function build({ shot, voices, form, step, dead }) {
   await document.fonts.load('400 58px "PT Mono"', 'Arteffect');
   const stage = new Stage();
   try {
+    shot = await cast(stage, shot, form, breathe);
     const image = await new Reel(stage, shot).still(form, breathe).then((canvas) => new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('no png'))), 'image/png')));
     let video = null;
     try { if (!dead() && (await able())) video = await film(stage, { shot, voices, form, step, dead }); } catch (e) { if (!dead()) console.warn('Ролик не собрался:', e); }

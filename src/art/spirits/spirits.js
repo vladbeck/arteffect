@@ -9,6 +9,7 @@ import { COWS, FOLLOW, GO as LEAVES, HERD, SHEPHERD, herding, meadows } from './
 import { Draw, frameOf, stance } from './draw.js';
 import { Edge, TALL, alike, box, inside, nearest } from './edges.js';
 import { Farm, MACHINES } from './farm.js';
+import { stay } from './field.js';
 import { HALF, clearRay, fly, landing, smooth } from './flight.js';
 import { AWAY, FAR, KITER, flying, skies, torn } from './kite.js';
 import { tint } from './props.js';
@@ -18,7 +19,8 @@ import { FALL, READY, ROOM, TEAM, chute, drill, float, path, plane, rows } from 
 import { END, SWEEPERS, Snow, lane, sweeping } from './snow.js';
 import { Voice } from './voice.js';
 
-const BAR = 16, FIRST = 1.5, GROUP = 16, WAITED = 40, QUIET = 8 * BAR, MOST = 3, CROWD = 7, LONG = 126, SNAP = 0.08, FLEE = 0.3, AHEAD = 0.2, SLOW = 34, SUNK = 1.3;
+/** CROWD: сколько людей на арте, BESIDE: сколько рядом с машиной. */
+const BAR = 16, FIRST = 1.5, GROUP = 16, WAITED = 40, QUIET = 8 * BAR, MOST = 3, CROWD = 7, BESIDE = 5, LONG = 126, SNAP = 0.08, FLEE = 0.3, AHEAD = 0.2, SLOW = 34, SUNK = 1.3;
 /** Сколько свободного между двумя людьми, в ширинах арта. */
 const APART = TALL * 0.1, LAND = [-1, 1, 0, 1.8];
 /** Спрятан: за пластиной или, на узкой, линией в ребре. Наполовину. На виду. */
@@ -65,30 +67,39 @@ export class Spirits {
   #ahead = false;
   /** Улетевший змей: { ray, until }. Следующего гостя приносит именно этот квадрат. kites: сколько раз запускали. */
   #owed = null; #kites = 0;
+  /** Ролик: большой гость уже вышел. guests: сколько пришло одиночек. */
+  #shown = false; #guests = 0;
+  /** Кого из больших гостей игрок видел на этом арте последним. */
+  seen = null; #mark = null;
   /** Снег: где чистить, в каком круге шёл, ждёт ли, пока все уйдут. */
   #lanes = []; #storm = { round: null, due: false, next: 0 };
   #hang = null; #places = []; #left = []; #queue = []; #next = 0; #last = null; #guest = null; #came = new Set(); #dice = Math.random; #slow = 0; #pull = [0, 0]; #why = ''; #draw = new Draw();
 
   /** sound: { step, time, when(n), form, now }. only: из адреса: имя, приходит один и по кругу, plane, riders или carpenters, одна группа по кругу, child: малыш с папой по кругу, cow: пастух с коровой, seesaw: качели, kite: змей, то унёс, то улетел, snow: снег, tractor, seeder, harvester или train, одна машина по кругу, field, три на поле подряд, или all, все без ожидания. film: короткое расписание для ролика. */
+  /** film: ролик, короткое расписание. film.star: кто в нём большой гость. */
   constructor(sound, only = null, voice = new Voice(sound), film = false) {
     this.sound = sound; this.voice = voice; this.film = film;
+    /** Большой гость ролика. Всадники и спортсмены идут по обычному расписанию ролика, остальные сразу: плотникам нужны две свободные пластины. */
+    const star = film?.star ?? null;
+    this.solo = star && (star === 'carpenters' || !GROUPS.has(star)) ? star : null;
+    if (star) only = null;
     const alone = CAST[only] || GROUPS.has(only) || FIELD.includes(only) || SCENES.includes(only) || only === 'snow';
-    this.groups = KINDS.filter((v) => v === only || !alone);
-    /** Сценки. В ролике их пока нет. */
+    this.groups = this.solo ? KINDS.filter((v) => v === star) : KINDS.filter((v) => v === only || !alone);
     this.kite = only === 'kite';
     this.snowy = only === 'snow';
     this.snow = film || (alone && !this.snowy) ? null : new Snow();
-    this.scenes = film ? [] : SCENES.filter((v) => v === only || !alone);
-    /** Техника. В ролике её пока нет. */
-    this.farm = !film && (FIELD.includes(only) || !alone) ? new Farm(sound, voice, MACHINES.includes(only) || only === 'train' ? [only] : only === 'all' ? [...MACHINES, 'train'] : MACHINES, only === 'field') : null;
+    this.scenes = film ? SCENES.filter((v) => v === star) : SCENES.filter((v) => v === only || !alone);
+    /** Техника. В ролике только если она большой гость. */
+    this.farm = film ? (this.solo && !this.scenes.length && !this.groups.length ? new Farm(sound, voice, [star], false, star === 'seeder' ? 6.5 * BAR : undefined) : null) : (FIELD.includes(only) || !alone) ? new Farm(sound, voice, MACHINES.includes(only) || only === 'train' ? [only] : only === 'all' ? [...MACHINES, 'train'] : MACHINES, only === 'field') : null;
     this.soon = only === 'all' || this.snowy || SCENES.includes(only) || FIELD.includes(only) || GROUPS.has(only) || !!CAST[only];
     // Со змеем по кругу другие приходят только на улетевшем квадрате.
     this.heroes = this.kite ? Object.values(CAST) : GROUPS.has(only) || FIELD.includes(only) || SCENES.includes(only) || this.snowy ? [] : CAST[only] ? [CAST[only]] : Object.values(CAST);
-    this.most = CAST[only] ? 1 : MOST;
+    this.most = CAST[only] || this.solo ? 1 : MOST;
+    this.early = GROUPS.has(star) ? star : 'riders';
   }
 
   #begin(hang) {
-    this.#hang = hang; this.farm?.begin(hang); this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#guest = null; this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false; this.#met = false; this.#early = 'riders'; this.#known = this.#gift = null; this.#changed = false;
+    this.#hang = hang; this.farm?.begin(hang); this.visits = []; this.#last = null; this.#next = 0; this.#places = []; this.#queue = []; this.count = 0; this.#came.clear(); this.#guest = null; this.#squads = { plane: [], riders: [], carpenters: [] }; this.#nobridge = 0; this.#flew = null; this.#tries = []; this.#rounds = {}; this.#since = 0; this.#rest = 0; this.#kind = null; this.#blind = false; this.#met = false; this.#early = this.early; this.#shown = false; this.#guests = 0; this.seen = this.#mark = null; this.#known = this.#gift = null; this.#changed = false;
     this.#grand = { round: null, last: null, until: 0, miss: false }; this.#spots = []; this.#tryout = []; this.#stage = { round: -1, n: 0, next: 0, last: null, turn: false, bag: [], missed: [], again: false, guest: null };
     this.#left = hang.body.plates.flatMap((plate) => [...this.heroes, ...this.scenes, ...this.groups, ...(this.snow ? ['snow'] : [])].map((hero) => [plate, hero])); this.#dice = dicer((this.sound.form?.seed ?? 1) + 7);
     this.#owed = null; this.#kites = 0; this.snow?.drop(); this.#lanes = []; this.#storm = { round: null, due: false, next: 0 };
@@ -111,18 +122,44 @@ export class Spirits {
     this.#compare();
     this.farm?.step(dt, now);
     // Большие гости не торопятся друг за другом.
-    if (this.farm?.busy) this.#rest = Math.max(this.#rest, now + 2 * BAR);
+    if (this.#express) this.#rest = Math.max(this.#rest, now + 2 * BAR);
     this.visits = this.visits.filter((v) => this.#live(v, dt, now));
     this.snow?.step(dt, now, (kind, step, k) => { const at = this.sound.when(step); if (at - this.sound.time > 0.005) this.voice.play(kind, at, k); });
     for (const v of this.visits) if (v.kite?.lost && !v.kite.told && !v.fled && v.pos >= AWAY + FAR) { v.kite.told = true; this.#owed = { ray: v.kite.ray, until: now + 8 * BAR }; this.#next = Math.min(this.#next, now); this.#queue = []; }
     if (this.#owed && now > this.#owed.until) this.#owed = null;
-    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.film ? 0 : this.soon ? 1 : FIRST), part = this.sound.now?.way.part, big = this.#turnOf(now, part), wait = !!big && now < this.#grand.until, stage = !wait && !this.#owed && this.#cue(now, part), most = Math.min(this.most, stage || this.visits.some((v) => v.scene) ? 1 : MOST, part === 'вступление' || part === 'возврат' || crowd || wait || this.farm?.busy || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, CROWD - crowd);
-    this.#why = gone ? 'арт сложен или раскрывается' : !this.on ? 'спрятаны' : this.#left.length && !this.#gift ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) && !this.farm && !this.#spots.length && !this.snowy ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first && !this.#gift ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
+    this.#note();
+    const alone = this.visits.filter((v) => !v.squad).length, crowd = this.visits.length - alone, time = hang.hung >= (this.film ? 0 : this.soon ? 1 : FIRST), part = this.sound.now?.way.part, big = this.#turnOf(now, part), wait = !!big && now < this.#grand.until, stage = !wait && !this.#owed && this.#cue(now, part), most = Math.min(this.most, stage || this.visits.some((v) => v.scene) ? 1 : MOST, part === 'вступление' || part === 'возврат' || crowd || wait || this.farm?.busy || (this.groups.length && !this.soon && !this.#met && hang.hung < WAITED) ? 2 : MOST, (this.farm?.busy ? BESIDE : CROWD) - crowd);
+    // Поезд и всадники паузу между гостями не ждут: иначе пропускали свой круг, хотя арт был свободен.
+    this.#why = gone ? 'арт сложен или раскрывается' : !this.on ? 'спрятаны' : this.#left.length && !this.#gift ? 'ищет места' : !this.#places.length && !this.groups.some((v) => this.#squads[v].length) && !this.farm && !this.#spots.length && !this.snowy ? 'нет подходящего ребра' : !time ? 'рано' : busy ? 'открыто меню' : this.#slow >= 3 ? 'мало кадров' : now < this.#next && !this.#first && !this.#gift && !big ? `следующий через ${((this.#next - now) / BAR).toFixed(1)} такта` : '';
+    if (!this.#why && this.solo) { if (!this.#shown) this.#shown = this.#debut(lens, now, part); else if (!alone && this.heroes.length && !this.visits.some((v) => v.air && v.raw < v.born)) this.#invite(lens, now, part); this.#why ||= 'ролик'; }
     if (!this.#why && this.#weather(lens, now, part)) this.#why = this.snow.run ? `снег ${(this.snow.run.pos / BAR).toFixed(1)}` : 'снег ждёт, пока все уйдут';
     if (!this.#why && (this.#owed || !(this.#due(now, part, crowd, big) && this.#call(lens, now, alone)) && !this.#drive(lens, now, part, crowd, alone, big, wait) && !(stage && this.#perform(lens, now, crowd, alone)))) {
       if (alone >= most || !this.#plain) this.#why = this.#plain ? 'больше пока нельзя' : this.#blind && !crowd ? 'места есть, но не в кадре' : 'ждёт группу'; else if (now >= this.#next) this.#invite(lens, now, part);
     }
     this.#pull = this.#pull.map((v) => v * Math.exp(-dt / 0.1));
+  }
+
+  /** Запомнить большого гостя, как только он вышел. */
+  #note() {
+    const v = this.visits.find((v) => v.lead && v.raw >= v.born && !v.fled), r = this.farm?.run, big = v ?? (r && !r.fled && r.pos >= 0 ? r : null);
+    if (!big || big === this.#mark) return;
+    this.#mark = big;
+    this.seen = (v ? (v.scene ? v.place.kind : v.ride ? 'riders' : v.crew ? 'carpenters' : 'plane') : r.kind) ?? this.seen;
+  }
+  /** Ролик: машина, поезд или сценка сразу, как арт раскрылся. Одно место за кадр. */
+  #debut(lens, now, part) {
+    if (this.farm) return this.farm.call(now, null, part, this.#can(lens));
+    const n = this.visits.length;
+    if (this.groups.length) { this.#kind = this.solo; this.#call(lens, now, 0); } else this.#perform(lens, now, 0, 0);
+    if (this.visits.length === n) return false;
+    this.#next = 0;
+    return true;
+  }
+  /** Большой гость ролика: когда вышел и когда закончит, в шагах. null: ещё не вышел. */
+  get act() {
+    const v = this.visits.filter((v) => v.squad), r = this.farm?.run;
+    if (r) return { from: r.start - r.lead, to: r.start + r.work.end + stay(r.kind), pos: r.pos, end: r.work.end };
+    return v.length ? { from: v[0].start, to: v[0].start + Math.max(...v.map((m) => m.end)), pos: v[0].pos, end: v[0].end } : null;
   }
 
   // ---------- Приход ----------
@@ -164,6 +201,8 @@ export class Spirits {
     const rooms = [...teams.flat().map((k) => box(k.stop, edge.walk)), ...run.map((k) => box(k.stop, small.walk))];
     return this.#cast({ way: 1, edge, first: edge.at(mid) }, mid, rooms, sounds, [[SWEEPERS[0], edge, teams[0], 0, ends[0]], [SWEEPERS[1], edge, teams[1], 0, ends[1]], [CHILD, small, run, 0.0055, run.at(-1).at + 1]]);
   }
+  /** Первого одиночку всегда приносит квадрат. */
+  get #opener() { return this.solo ? !this.#guests : !this.count; }
   /** Приходят ли одиночки. */
   get #plain() { return !!this.heroes.length && (!this.kite || !!this.#owed); }
   /** Одно место за кадр: поиск дороги долгий. */
@@ -175,7 +214,7 @@ export class Spirits {
     v.start = (Math.floor(now / BAR) + 1) * BAR;
     // Только что ушли от ладони: голос был приглушён.
     if (!this.visits.length) this.voice.wake();
-    this.visits.push(v); this.#last = v.plate; this.#came.add(v.hero); this.#guest = v.hero; this.#queue = []; this.count++; this.#since++; this.#owed = null;
+    this.visits.push(v); this.#last = v.plate; this.#came.add(v.hero); this.#guest = v.hero; this.#queue = []; this.count++; this.#guests++; this.#since++; this.#owed = null;
     // Один по кругу: следующий сразу за ним. Второй на арте через два такта. Иначе через 3-5 тактов, в возврате реже.
     this.#next = this.most === 1 ? now : this.count === 1 ? v.start + (this.film ? 1 : 2) * BAR - 1 : v.start + BAR * (3 + Math.floor(this.#dice() * 3)) * (part === 'возврат' && !this.soon ? 2 : 1) - 1;
   }
@@ -183,8 +222,10 @@ export class Spirits {
 
   /** Раз за круг музыки: самолёт в теме, когда побывали двое, со спортсменами или с плотниками по очереди, всадники в развитии. С белым квадратом вместе не бывают. */
   #due(now, part, crowd, big) {
-    if (!this.groups.length || crowd || (this.soon && this.#stage.turn && this.#spots.length) || this.farm?.busy || (now < this.#rest && !this.#gift) || this.visits.some((v) => v.ray && v.raw < (this.film ? 20 : 36))) return false;
+    if (!this.groups.length || crowd || (this.soon && this.#stage.turn && this.#spots.length) || this.#express || (now < this.#rest && !this.#gift) || this.visits.some((v) => v.ray && v.raw < (this.film ? 20 : 36))) return false;
     const last = this.#kind, first = this.#first, kind = this.#gift ? this.#gift.kinds[0] : first ? this.#early : this.soon ? (this.#since >= 2 || !this.heroes.length ? this.groups[(this.groups.indexOf(this.last) + 1) % this.groups.length] : null) : part === 'тема' && this.count >= 2 ? (this.#flew !== 'carpenters' && now >= this.#nobridge ? 'carpenters' : 'plane') : big === 'riders' ? big : null;
+    // Всадники главные: пока машина не уехала, не выезжают.
+    if (kind === 'riders' && this.farm?.busy) return false;
     if (kind !== last) this.#tries = [];
     this.#kind = kind;
     return !!kind && (this.#gift || first || this.soon || this.#rounds[kind === 'riders' ? kind : 'plane'] !== this.sound.now.way.round);
@@ -198,6 +239,8 @@ export class Spirits {
     if (early && (this.farm?.run || !this.farm?.rails.length)) { this.#ahead = false; return null; }
     if (early ? !this.#met && this.#hang.hung < WAITED : part !== 'развитие') return null;
     if (G.round !== key) { G.round = key; G.until = now + GRAND; G.miss = false; G.late = now + PATIENT; }
+    // Срок идёт, только когда арт свободен: машину и сценку, начатые раньше, большой гость дожидается. Новые в это время не начинаются.
+    if (now < G.until && (this.farm?.run || this.visits.some((v) => v.squad))) { G.until = now + GRAND; G.late = now + PATIENT; }
     if (G.last !== 'train' && !G.miss && this.farm?.rails.length && (this.#met || this.#hang.hung >= WAITED)) return 'train';
     if (early) { this.#ahead = false; return null; }
     return this.#squads.riders.length ? 'riders' : null;
@@ -218,7 +261,7 @@ export class Spirits {
   }
   /** Одно место за кадр. С группой и техникой сценка вместе не бывает, рядом не больше одного человека. */
   #perform(lens, now, crowd, alone) {
-    if (crowd || this.farm?.run || alone > 1 || !this.#spots.length) return false;
+    if (crowd || this.#express || alone > 1 || !this.#spots.length) return false;
     if (!this.#tryout.length) {
       const kind = this.#turn(), { far } = this.#hang.body, seen = ({ edge: { plate }, first }) => { const k = 1 - plate.depth / far, [x, y] = this.#hang.screen([first.x * k, first.y * k, plate.depth], lens); return x > lens.W * 0.08 && x < lens.W * 0.92 && y > lens.H * 0.15 && y < lens.H * 0.88; };
       const luck = new Map(this.#hang.body.plates.map((q) => [q, this.#dice() + (q === this.#stage.last ? 100 : 0)]));
@@ -290,7 +333,7 @@ export class Spirits {
   /** Змей. Чем кончится, по жребию: в одном случае из трёх нитка лопнет, если ему есть куда улететь. */
   #flying(place, lens) {
     const { edge, way, dir } = place, { plate } = edge, s = place.s - way * place.back * TALL, face = -way;
-    const ray = (this.kite ? this.#kites % 2 : this.#dice() < 1 / 3) ? clearRay(this.#hang, lens, { edge, first: torn(edge, place) }, this.#dice) : null, { kid, sounds, leave } = flying(place.back, !!ray);
+    const ray = !this.film && (this.kite ? this.#kites % 2 : this.#dice() < 1 / 3) ? clearRay(this.#hang, lens, { edge, first: torn(edge, place) }, this.#dice) : null, { kid, sounds, leave } = flying(place.back, !!ray);
     const keys = kid.map((k) => { const stop = edge.stop(s + way * k.q * TALL), side = stop && !edge.hidden(stop); return { ...PLAIN, ...(k.in === undefined || !stop ? {} : k.in ? HALFWAY(side) : GONE(side)), at: k.at, pose: k.pose, stop, face }; });
     if (keys.some((k) => !k.stop)) return null;
     const end = this.#leave(keys, edge, leave, { ways: [way, -way], pace: ray ? 2 : 1, most: 16, first: 6 });
@@ -316,7 +359,7 @@ export class Spirits {
     road.forEach((stop, i) => { a.push({ ...PLAIN, at, pose: i % 2 ? 'step2' : 'step1', stop, face }); sounds.push({ at, kind: 'bell', k: i % 2 }); at += 2; });
     const last = road.at(-1), narrow = side(big, last);
     a.push({ ...PLAIN, at, pose: 'stand', stop: last, face, ...HALFWAY(narrow) }, { ...PLAIN, at: at + 2, pose: 'stand', stop: last, face, ...GONE(narrow) });
-    const end = this.#leave(b, tall, FOLLOW, { ways: [way], pace: 2, most: 18, first: 0, past: true });
+    const end = this.#leave(b, tall, FOLLOW, { ways: [way], pace: 2, most: this.film ? 11 : 18, first: 0, past: true });
     if (!end) return null;
     b.forEach((k, i) => { b[i] = { ...PLAIN, ...k }; });
     const rooms = [...a.map((k) => box(k.stop, big.walk)), ...b.map((k) => box(k.stop, tall.walk))];
@@ -327,17 +370,23 @@ export class Spirits {
     if (behind && alike(plate.color, behind)) men[1].grass = tint(plate.color, behind);
     return men;
   }
+  /** Что машине можно: пластины без людей и то, что на экране. */
+  #can(lens) {
+    const { far } = this.#hang.body, seen = (x, y, { depth }) => { const k = 1 - depth / far, [a, b] = this.#hang.screen([x * k, y * k, depth], lens); return a > 0 && a < lens.W && b > 0 && b < lens.H; };
+    return { free: (q) => this.#empty(q), seen, dice: this.#dice };
+  }
   /** Техника: до двух раз за круг музыки, с роста, когда кто-то уже побывал и группы нет. */
   #drive(lens, now, part, crowd, alone, big, wait) {
     if (!this.farm || this.farm.run) return false;
-    if (crowd) { this.farm.rest = now + 2 * BAR; return false; }
+    // Со всадниками вместе не бывает: они главные.
+    if (this.visits.some((v) => v.ride)) { this.farm.rest = now + 2 * BAR; return false; }
+    if (crowd + alone > BESIDE) return false;
     // Сначала первая группа. Ей негде: ждём недолго.
     if (this.groups.length && !this.soon && !this.#met && this.#hang.hung < WAITED) return false;
     if (this.heroes.length && (!this.count || (!this.soon && part === 'вступление') || (this.soon && this.farm.rest && !this.#since))) return false;
-    const { far } = this.#hang.body, seen = (x, y, { depth }) => { const k = 1 - depth / far, [a, b] = this.#hang.screen([x * k, y * k, depth], lens); return a > 0 && a < lens.W && b > 0 && b < lens.H; };
-    const can = { free: (q) => this.#empty(q), seen, dice: this.#dice };
+    const can = this.#can(lens);
     if (big === 'train') {
-      if (alone > 2) return false;
+      if (crowd || alone > 2) return false;
       if (!this.farm.express(now, can)) { if (now >= this.farm.rest && (!this.farm.wait || now > this.#grand.late)) { this.#grand.miss = true; this.farm.wait = null; } return false; }
       this.#rounds.riders = this.sound.now.way.round; this.#grand.last = 'train'; this.#ahead = false;
       if (!this.visits.length) this.voice.wake();
@@ -345,14 +394,16 @@ export class Spirits {
     }
     // Машины ждут, пока не проедут всадники.
     if (wait) return false;
-    if (alone > 2 || !this.farm.call(now, this.soon ? null : this.sound.now?.way.round ?? 0, part, can)) return false;
+    if (!this.farm.call(now, this.soon ? null : this.sound.now?.way.round ?? 0, part, can)) return false;
     if (!this.visits.length) this.voice.wake();
     return true;
   }
+  /** Едет поезд: группы, сценки и машины ждут. */
+  get #express() { return this.farm?.run?.kind === 'train' && this.farm.busy; }
   get #first() { return !this.soon && !this.#met && this.count >= (this.film ? 1 : 2) && (this.film || this.#hang.hung >= GROUP); }
   /** Одно место за кадр. false: сейчас негде, пусть придёт кто-то один. */
   #call(lens, now, alone) {
-    const kind = this.#kind, riders = kind === 'riders', sites = this.#gift ? this.#squads[kind].filter((p) => this.#gift.sites.has(siteOf(kind, p))) : this.#squads[kind];
+    const kind = this.#kind, riders = kind === 'riders', room = (this.farm?.busy ? BESIDE : CROWD) - alone, sites = this.#gift ? this.#squads[kind].filter((p) => this.#gift.sites.has(siteOf(kind, p))) : this.#squads[kind];
     if (!this.#tries.length) {
       const { far } = this.#hang.body, seen = ({ edge: { plate }, first }) => { const k = 1 - plate.depth / far, [x, y] = this.#hang.screen([first.x * k, first.y * k, plate.depth], lens); return x > lens.W * 0.2 && x < lens.W * 0.8 && y > lens.H * (riders ? 0.15 : 0.28) && y < lens.H * 0.88; };
       this.#blind = sites.length > 0 && !sites.some(seen);
@@ -360,7 +411,7 @@ export class Spirits {
       this.#tries = sites.filter((p) => this.#free(p.edge.plate) && seen(p)).map((p) => ({ p, rank: riders ? -p.long : luck.get(p.edge.plate) + this.#dice() * 0.1 })).sort((a, b) => a.rank - b.rank)
         .filter(({ p }) => { const n = (got.get(p.edge.plate) ?? 0) + 1; got.set(p.edge.plate, n); return n <= 3; }).slice(0, 10).map((v) => v.p);
     }
-    const p = this.#tries.shift(), men = p && this.#free(p.edge.plate) && (riders ? this.#ride(p, CROWD - alone) : kind === 'carpenters' ? this.#build(p, lens, CROWD - alone) : this.#squad(p, lens, CROWD - alone));
+    const p = this.#tries.shift(), men = p && this.#free(p.edge.plate) && (riders ? this.#ride(p, room) : kind === 'carpenters' ? this.#build(p, lens, room) : this.#squad(p, lens, room));
     // На новом месте не вышло: следующая группа, которой оно появилось, или обычный порядок.
     if (!men && this.#gift) { if (!this.#tries.length && (this.#gift.kinds.shift(), !this.#gift.kinds.length)) this.#gift = null; return true; }
     // Моста негде положить: тут же прилетят спортсмены.
@@ -436,7 +487,7 @@ export class Spirits {
     // Только те, что видны на экране. Первого всегда приносит квадрат.
     // Поле занято машиной, выбор меньше: последний гость пропускает очередь, даже если больше некому.
     const again = (this.farm?.plate || this.farm?.wait) && this.heroes.length > 1 ? this.#guest : null;
-    const here = this.#places.filter((p) => p.edge.hero !== again && this.#free(p.edge.plate) && ((this.count && !this.#owed) || p.air) && seen(p)), heroes = new Set(here.map((p) => p.edge.hero));
+    const here = this.#places.filter((p) => p.edge.hero !== again && this.#free(p.edge.plate) && ((!this.#opener && !this.#owed) || p.air) && seen(p)), heroes = new Set(here.map((p) => p.edge.hero));
     // Побывали все, для кого есть место: начинаем заново.
     if ([...heroes].every((h) => this.#came.has(h))) { const last = [...this.#came].at(-1); this.#came = new Set(heroes.size > 1 && last ? [last] : []); }
     // Косарь и жница: пока один работает, второй часто приходит следом.
@@ -450,8 +501,8 @@ export class Spirits {
 
   #plan(place, lens) {
     const { edge, s, way, first } = place, { hero } = edge, plan = hero.plan(this.#dice);
-    const ray = place.air && (this.#owed || !this.count || (!this.film && this.#dice() < 0.5)) ? clearRay(this.#hang, lens, place, this.#dice, this.#owed?.ray) : null;
-    if (!ray && (this.#owed || !this.count)) return null;
+    const ray = place.air && (this.#owed || this.#opener || (!this.film && this.#dice() < 0.5)) ? clearRay(this.#hang, lens, place, this.#dice, this.#owed?.ray) : null;
+    if (!ray && (this.#owed || this.#opener)) return null;
     const keys = ray ? [] : this.#enter(edge, first, way), work = keys.length;
     for (const k of plan.keys) keys.push({ ...k, stop: edge.stop(s + way * (k.x ?? 0) * TALL), face: k.turn ? way : -way });
     if (keys.some((k) => !k.stop)) return null;

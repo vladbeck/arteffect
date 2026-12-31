@@ -15,7 +15,7 @@ import { Spirits } from './spirits/spirits.js';
 import { Haptics, Touch } from './touch.js';
 import { View3d } from './view3d.js';
 
-const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], EDIT = [23, 31], CLOSE = [34, 42], READ = 1000, DOUBLE = 320, HOLD = 450, LENS = Math.tan(Math.PI / 6);
+const BEAT = 60 / 108, STILL = 9, TREMBLE = 16, PALM = 1.5, CLEAR = 1, TILT = 12, TILT_BACK = 9, REST = 0.35, MENU = [12, 20], EDIT = [23, 31], CLOSE = [34, 42], READ = 1000, DOUBLE = 320, HOLD = 450, LENS = Math.tan(Math.PI / 6);
 /** Зерно камеры: как в конце вступления. В пространстве сильнее, вместе с пластинами. */
 const GRAIN = 0.035, SPACE_GRAIN = 0.075;
 /** Воздух, в котором ничего не происходит. */
@@ -45,11 +45,11 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
   let W = 1, H = 1, dpr = 1, running = false, clock = 0;
   let state = 'start'; // start, look, measure, picture, done, space
   let eye = photo ? photoEye(photo) : sharedEye(source), picture = null, frozen = null, hang = null, rest = 0, pulse = 0;
-  const save = new Save($('save'), (flat) => ({ shot: { flat, picture, lens: lens(), place: flat ? null : sharpest(eye, W / H), guests: spirits?.on ? { only: guests } : null }, voices: picture.voices(), form: sound.form }));
+  const save = new Save($('save'), (flat) => ({ shot: { flat, picture, lens: lens(), place: flat ? null : sharpest(eye, W / H), guests: spirits?.on ? { only: guests, seen: spirits.seen } : null }, voices: picture.voices(), form: sound.form }));
   const gaze = { yaw: 0, pitch: 0 }; // куда смотрит мышь, когда вместо камеры фото
   /** Окно: есть ли оно, открылось ли, раскрылось ли, каким должно быть; сколько игрок водил телефоном; когда просили выбрать вид. */
   const glass = { on: false, open: 0, wide: 0, step: 0, moved: 0, asked: Infinity, first: false, through: false };
-  let since = 0, still = 0, palm = 0, beat = 0, tilting = 0, level = 0, keyLean = 0, keyPalm = false, spent = 0;
+  let since = 0, still = 0, palm = 0, clear = CLEAR, beat = 0, tilting = 0, level = 0, keyLean = 0, keyPalm = false, spent = 0;
   const paint2d = new Paint(ctx), watch = new Watch(), haptics = new Haptics($('art-pads'), MAX), probe = sheet(48, 48, true);
   const motion = yard ? { ready: true, lean: 0, view: null, get speed() { return orientation.speed; }, update() {} } : new Motion();
   out.hidden = !debug;
@@ -357,7 +357,10 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
       if (hang.stage === 'hang') {
         // Та же ладонь, что собирала картину: арт складывается в чёрный квадрат.
         // На листе ладонь не считается: телефон могли положить на стол.
-        palm = shut && !finger && !edit && !hang.lay ? palm + dt : 0;
+        // И после листа не сразу: подняли со стола, а объектив ещё под пальцем или видит тёмный стол.
+        // Сначала камера должна секунду подряд быть открыта.
+        if (hang.lay) clear = 0; else if (clear < CLEAR) clear = shut ? 0 : clear + dt;
+        palm = shut && clear >= CLEAR && !finger && !edit ? palm + dt : 0;
         if (hang.shutter(pushes(), palm > 0, dt)) { rest = 0; save.clear(); learn('close', true); haptics.buzz([20, 60, 20]); thump(); }
       } else if (hang.stage === 'shut') {
         rest = shut ? 0 : rest + dt;
@@ -399,7 +402,7 @@ export function createArt({ hud, sound: shell, eye: source, orientation, desktop
     const l = lens();
     hang = new Hang(picture.plates(), l, picture.side * l.u, facing());
     hang.onLand = (p, last) => { sound.metal.strike(picture.voice(picture.figures[p.id]), last ? 0.9 : 0.55); haptics.buzz(last ? 25 : 8); };
-    finger = edit = lastTap = null; placing = false; palm = 0;
+    finger = edit = lastTap = null; placing = false; palm = 0; clear = CLEAR;
     state = 'space';
   }
   /** Раскрытие по долям музыки: сначала не меньше полудоли тишины. */

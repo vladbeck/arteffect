@@ -40,8 +40,6 @@ const mower = {
   },
   plan(dice) {
     const swings = [2, 2, 2, 2].map((v) => v + Math.floor(dice() * 2)), blades = [], keys = [{ at: 16, x: 0, pose: 'stand' }, { at: 24, x: 0, pose: 'ready' }], sounds = [];
-    // Вместе с последней не больше двенадцати.
-    if (swings.every((v) => v === 3)) swings[3] = 2;
     let x = 0, n = 0;
     swings.forEach((cut, i) => {
       const at = 32 + i * 8;
@@ -52,8 +50,6 @@ const mower = {
       x += cut * GRASS.gap;
       keys.push({ at: at + 2, x, pose: 'ready' });
     });
-    // Последняя остаётся стоять.
-    blades.push({ x: GRASS.from + n * GRASS.gap, cut: Infinity });
     blades.forEach((g, i) => { g.grow = 18 + i; });
     keys.push({ at: 62, x, pose: 'stand' });
     return { blades, keys, sounds, leave: 68 };
@@ -79,7 +75,7 @@ const woodcutter = {
   },
   plan: () => ({
     keys: [{ at: 16, x: 0, pose: 'with stand' }, { at: 20, x: 0, pose: 'set' }, ...[24, 40, 56].map((at) => ({ at, x: 0, pose: 'raise' })), { at: 32, x: 0, pose: 'hit' }, { at: 48, x: 0, pose: 'hit' }, { at: 64, x: 0, pose: 'split' }, { at: 66, x: 0, pose: 'down' }, { at: 70, x: 0, pose: 'gone' }, { at: 72, x: 0, pose: 'stand' }].sort((a, b) => a.at - b.at),
-    sounds: [{ at: 32, kind: 'wood', shake: 0.35 }, { at: 48, kind: 'wood', shake: 0.35 }, { at: 64, kind: 'split', shake: 0.5 }], leave: 76,
+    sounds: [{ at: 32, kind: 'axe', k: 0, shake: 0.35 }, { at: 48, kind: 'axe', k: 1, shake: 0.35 }, { at: 64, kind: 'split', shake: 0.5 }], leave: 76,
   }),
 };
 
@@ -201,7 +197,7 @@ const reaper = {
       keys.push({ at, x, pose: 'grab' }, { at: at + 4, x, pose: 'cut' }, { at: at + 8, x, pose: 'tie' }, { at: at + 10, x, pose: 'lift' }, { at: at + 12, x, pose: 'set' });
       if (i < 2) keys.push({ at: at + 14, x: r3(x + 0.4), pose: 'stand' });
       sheaves.push({ x, tie: at + 8, lift: at + 10, set: at + 12, gone: 84 + i * 4 });
-      sounds.push({ at: at + 4, kind: 'sickle', k: i }, { at: at + 12, kind: 'thud' }, { at: 84 + i * 4, kind: 'sheaf', k: i });
+      sounds.push({ at: at + 4, kind: 'sickle', k: i }, { at: at + 12, kind: 'stook', k: i }, { at: 84 + i * 4, kind: 'sheaf', k: i });
     });
     keys.push({ at: 80, x: 0.8, pose: 'stand' });
     return { keys, stalks, sheaves, sounds, leave: 94 };

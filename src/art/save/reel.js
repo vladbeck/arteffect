@@ -13,9 +13,13 @@ export const W = 1080, H = 1920, FPS = 30;
 const BEAT = SIX * 4, TACT = SIX * BAR;
 /** Секунды. fold: сворачивается, shut: собрана. С жителями арт висит дольше: last: новые уже не приходят, hide: прячутся, пока он не тронулся. */
 function plan(guests) {
-  const tacts = guests ? 11 : 7, frames = Math.round(tacts * TACT * FPS), fold = (tacts - 2) * TACT;
+  const tacts = guests ? guests.tacts ?? SHORT : 7, frames = Math.round(tacts * TACT * FPS), fold = (tacts - 2) * TACT;
   return { frames, length: frames / FPS, fold, shut: fold + 3 * BEAT, last: 6 * TACT, hide: fold - 0.36 };
 }
+/** Тактов в ролике: обычно и с гостем, который не успевает. wait: столько тактов ждём его выхода. */
+const SHORT = 11, LONG = 13, WAIT = 5;
+/** Плотникам можно не успеть унести полосу: мост и прыжок уже были. */
+const SPARE = { carpenters: TACT };
 const SILENT = { play() {}, wake() {}, hush() {} };
 /** Разойтись по слоям перед складыванием. */
 const LOOSEN = 0.2, SQUARE = 420, NAME = { y: 118, size: 58, late: 0.25, fade: 0.7 };
@@ -23,6 +27,8 @@ const LOOSEN = 0.2, SQUARE = 420, NAME = { y: 118, size: 58, late: 0.25, fade: 0
 const STILL = { y: 1742, size: 34, hung: 4 };
 /** Где искать миг с жителями, секунды, и как часто смотреть, кадры. */
 const MOMENT = { from: 5, to: 13, each: 5 };
+/** Большие гости и самый выразительный шаг сценки: папа посадил малыша, корова упёрлась, качаются, змей в небе. У техники середина дороги. */
+const PEAK = { child: 86, cow: 50, seesaw: 60, kite: 60 }, STARS = [...Object.keys(PEAK), 'tractor', 'seeder', 'harvester', 'train', 'riders', 'plane', 'carpenters'];
 /** Важное ближе к середине: доли ширины и высоты. */
 const SAFE = [0.84, 0.6], TOOTH = 22, GRAIN = 0.035, SPACE_GRAIN = 0.075;
 const LEVEL = lookAt(0, 0), DOWN = lookAt(0, -1.4), CALM = { spot: [0, 0], haze: 0, reach: 1, rings: [] };
@@ -46,6 +52,22 @@ function copy(picture) {
 export function snapshot({ flat, picture, lens, place, guests }) {
   return { flat, guests, picture: copy(picture), lens: { ...lens }, place: flat ? null : place, plates: picture.plates() };
 }
+
+/** Кто большой гость ролика и сколько в нём тактов. Пробует по очереди: сначала кого видел игрок. */
+export async function cast(stage, shot, form, breathe) {
+  const { guests } = shot;
+  if (!guests) return shot;
+  const { only, seen } = guests, any = !only || only === 'all' || only === 'snow' || only === 'field';
+  // Из адреса позвали одного: он и в ролике.
+  const list = any ? STARS.map((kind) => [kind, kind === seen ? -1 : luck(form.seed, kind)]).sort((a, b) => a[1] - b[1]).map((v) => v[0]) : STARS.filter((kind) => kind === only);
+  for (const star of list) {
+    const tacts = await new Reel(stage, { ...shot, guests: { ...guests, star } }).audition(form, breathe);
+    if (tacts) return { ...shot, guests: { ...guests, star, tacts } };
+  }
+  return shot;
+}
+const spirited = (star) => ['tractor', 'seeder', 'harvester', 'train'].includes(star);
+const luck = (seed, kind) => { let s = Math.abs(Math.floor(seed)) % 2147483647; for (const c of kind) s = (s * 48271 + c.charCodeAt(0) + 1) % 2147483647; return s / 2147483647; };
 
 /** Холст с WebGL: один на ролик и картинку. */
 export class Stage {
@@ -162,13 +184,30 @@ export class Reel {
     return this.#flat(items, left > 0.001 ? this.picture.side * Math.sqrt(left) * (1 + 0.05 * breath) : 0);
   }
 
+  get #film() { return { star: this.guests.star ?? null }; }
+  /** Проба: выходит ли большой гость и во сколько тактов укладывается. 0: не годится. */
+  async audition(form, breathe) {
+    let n = 0;
+    const clock = { get step() { return n / FPS / SIX; }, get time() { return n / FPS; }, when: (k) => k * SIX, form, now: { way: { part: 'рост', round: 0 } } }, hang = this.#raise(true);
+    const spirits = new Spirits(clock, this.guests.only, SILENT, this.#film);
+    for (; n < WAIT * TACT * FPS; n++) {
+      hang.step(1 / FPS, 0, this.flat ? DOWN : LEVEL);
+      spirits.step(1 / FPS, { hang, lens: this.view, busy: false, fps: 60 });
+      hang.pose(LEVEL, this.view);
+      const { act } = spirits;
+      // Группа приходит последней и уходит вместе со всеми, как и раньше.
+      if (act) return !spirits.solo ? (spirits.last === this.guests.star ? SHORT : 0) : [SHORT, LONG].find((k) => act.to * SIX - (SPARE[this.guests.star] ?? 0) <= plan({ tacts: k }).hide) ?? 0;
+      if (n % 8 === 0) await breathe();
+    }
+    return 0;
+  }
   /** Репетиция для play: жители приходят и звучат вместе с музыкой, пульс и ноты каждого кадра записываются. null: их нет. */
   rehearsal(breathe) {
     if (!this.guests) return null;
     let sound;
     return {
       frames: this.at.frames, fps: FPS, breathe,
-      begin: (s) => { sound = s; this.#spirits = new Spirits(s, this.guests.only, undefined, true); },
+      begin: (s) => { sound = s; this.#spirits = new Spirits(s, this.guests.only, undefined, this.#film); },
       frame: (t) => { const now = { breath: sound.breath(), notes: sound.heard(), step: sound.step, time: t, now: sound.now }; this.#tape.push(now); this.#advance(t, now); },
     };
   }
@@ -178,7 +217,7 @@ export class Reel {
     if (!this.guests) return;
     const reel = this, clock = { get step() { return reel.#now.step; }, get time() { return reel.#now.time; }, get now() { return reel.#now.now; }, when: (n) => sound.when(n), form: sound.form };
     this.#raise(true); this.#last = 0;
-    this.#spirits = new Spirits(clock, this.guests.only, SILENT, true);
+    this.#spirits = new Spirits(clock, this.guests.only, SILENT, this.#film);
   }
 
   /** Всё, что меняется к секунде t, без рисования. */
@@ -241,7 +280,7 @@ export class Reel {
     const run = async (frames, see = () => {}) => {
       let n = 0;
       const clock = { get step() { return n / FPS / SIX; }, get time() { return n / FPS; }, when: (k) => k * SIX, form, now: { way: { part: 'тема', round: 0 } } }, hang = this.#raise();
-      const spirits = (this.#spirits = new Spirits(clock, this.guests.only, SILENT, true));
+      const spirits = (this.#spirits = new Spirits(clock, this.guests.only, SILENT, this.#film));
       for (; n <= frames; n++) {
         hang.step(1 / FPS, 0, this.flat ? DOWN : LEVEL);
         spirits.step(1 / FPS, { hang, lens: this.view, busy: false, fps: 60 });
@@ -250,6 +289,11 @@ export class Reel {
         if (n % 8 === 0) await breathe();
       }
     };
+    if (this.guests.star in PEAK || spirited(this.guests.star)) {
+      let best = null, off = Infinity;
+      await run((LONG - 3) * TACT * FPS, (n, { act }) => { if (!act) return; const d = Math.abs(act.pos - (PEAK[this.guests.star] ?? act.end / 2)); if (d < off) { off = d; best = n; } });
+      if (best !== null) { await run(best); return true; }
+    }
     const seen = [];
     await run(MOMENT.to * FPS, (n, spirits) => {
       if (n < MOMENT.from * FPS || n % MOMENT.each) return;

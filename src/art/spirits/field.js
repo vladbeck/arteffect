@@ -49,7 +49,7 @@ function reach(flat, a, b) {
 }
 
 /** Полосы по порядку: { a, b: поперёк, from, to: вдоль, dir, at: когда въезжает, run: сколько едет }. */
-export function plough(field, dice, kind = 'tractor') {
+export function plough(field, dice, kind = 'tractor', longest = LONG) {
   const { nose: NOSE, tail: TAIL, wide: fit } = SIZE[kind];
   const n = Math.max(2, Math.round((field.w1 - field.w0) / LANE)), wide = (field.w1 - field.w0) / n;
   // Плуг чуть уже полосы.
@@ -60,12 +60,12 @@ export function plough(field, dice, kind = 'tractor') {
   }
   // Половинками такта: каждая полоса начинается с сильной доли.
   const bars = (row, pace) => Math.max(1, Math.ceil((((row.r - row.l + (NOSE + TAIL) * unit) / pace) * BAR + TURN) / (BAR / 2) - 1e-6) / 2);
-  const all = rows.reduce((s, row) => s + bars(row, PACE), 0) * BAR, pace = all <= LONG ? PACE : FAST;
+  const all = rows.reduce((s, row) => s + bars(row, PACE), 0) * BAR, pace = all <= longest ? PACE : FAST;
   // Не успевает всё: те подряд, где больше видно, лучше от края.
   let best = null;
   for (let i = 0; i < n; i++) {
     let time = 0, seen = 0, k = i;
-    while (k < n && time + bars(rows[k], pace) * BAR <= LONG) { time += bars(rows[k], pace) * BAR; seen += rows[k].seen; k++; }
+    while (k < n && time + bars(rows[k], pace) * BAR <= longest) { time += bars(rows[k], pace) * BAR; seen += rows[k].seen; k++; }
     if (k === i) continue;
     const rank = seen + (i === 0 || k === n ? 0.5 : 0);
     if (!best || rank > best.rank) best = { rank, i, k };

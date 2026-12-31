@@ -1237,7 +1237,7 @@ test('спириты в ролике: все успевают, кадры точ
 test('ролик: каждый большой гость успевает, кадры повторяют репетицию, звук тот же, к складыванию никого', () => {
   type Act = { from: number; to: number } | null;
   const TACT = SIX * 16, whole = { ...lens, f: 400, u: (390 * 400) / 731 };
-  const sites: Record<string, unknown[] | null> = { child: null, cow: null, seesaw: tilted(), kite: null, tractor: null, seeder: null, harvester: null, train: railway() };
+  const sites: Record<string, unknown[] | null> = { child: null, cow: null, seesaw: tilted(), kite: null, tractor: null, seeder: null, harvester: null, train: railway(), tower: flat(), gosprom: flat(), stream: flat() };
   for (const [star, plates] of Object.entries(sites)) {
     const hide = 11 * TACT - 0.36, run = () => {
       const { hang } = scene(5, 'all', plates, whole), log: string[] = [], heard: string[] = [];

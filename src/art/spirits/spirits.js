@@ -93,8 +93,8 @@ export class Spirits {
     this.kite = only === 'kite';
     this.snowy = only === 'snow';
     this.snow = film || (alone && !this.snowy) ? null : new Snow();
-    this.scenes = film ? SCENES.filter((v) => v === star) : TOWERS.includes(only) ? [only] : only === 'all' ? [...SCENES, ...TOWERS] : SCENES.filter((v) => v === only || !alone);
-    /** По расписанию он приходит сам, вместо одной из двух сценок круга. В ролике его пока нет. */
+    this.scenes = film ? [...SCENES, ...TOWERS].filter((v) => v === star) : TOWERS.includes(only) ? [only] : only === 'all' ? [...SCENES, ...TOWERS] : SCENES.filter((v) => v === only || !alone);
+    /** По расписанию он приходит сам, вместо одной из двух сценок круга. В ролике он как сценка. */
     this.rises = !film && !alone && only !== 'all';
     /** Техника. В ролике только если она большой гость. */
     this.farm = film ? (this.solo && !this.scenes.length && !this.groups.length ? new Farm(sound, voice, [star], false, star === 'seeder' ? 6.5 * BAR : undefined) : null) : (FIELD.includes(only) || !alone) ? new Farm(sound, voice, MACHINES.includes(only) || only === 'train' ? [only] : only === 'all' ? [...MACHINES, 'train'] : MACHINES, only === 'field') : null;
@@ -150,8 +150,7 @@ export class Spirits {
   /** Запомнить большого гостя, как только он вышел. */
   #note() {
     const v = this.visits.find((v) => v.lead && v.raw >= v.born && !v.fled), r = this.farm?.run, big = v ?? (r && !r.fled && r.pos >= 0 ? r : null);
-    // Башни в ролике пока нет: там останется прежний гость.
-    if (!big || big === this.#mark || big.tower) return;
+    if (!big || big === this.#mark) return;
     this.#mark = big;
     this.seen = (v ? (v.scene ? v.place.kind : v.ride ? 'riders' : v.crew ? 'carpenters' : 'plane') : r.kind) ?? this.seen;
   }

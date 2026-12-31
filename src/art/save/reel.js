@@ -27,8 +27,8 @@ const LOOSEN = 0.2, SQUARE = 420, NAME = { y: 118, size: 58, late: 0.25, fade: 0
 const STILL = { y: 1742, size: 34, hung: 4 };
 /** Где искать миг с жителями, секунды, и как часто смотреть, кадры. */
 const MOMENT = { from: 5, to: 13, each: 5 };
-/** Большие гости и самый выразительный шаг сценки: папа посадил малыша, корова упёрлась, качаются, змей в небе. У техники середина дороги. */
-const PEAK = { child: 86, cow: 50, seesaw: 60, kite: 60 }, STARS = [...Object.keys(PEAK), 'tractor', 'seeder', 'harvester', 'train', 'riders', 'plane', 'carpenters'];
+/** Большие гости и самый выразительный шаг сценки: папа посадил малыша, корова упёрлась, качаются, змей в небе, город со шпилем, все окна Госпрома, вода «Струи». У техники середина дороги. */
+const PEAK = { child: 86, cow: 50, seesaw: 60, kite: 60, tower: 78, gosprom: 106, stream: 96 }, STARS = [...Object.keys(PEAK), 'tractor', 'seeder', 'harvester', 'train', 'riders', 'plane', 'carpenters'];
 /** Важное ближе к середине: доли ширины и высоты. */
 const SAFE = [0.84, 0.6], TOOTH = 22, GRAIN = 0.035, SPACE_GRAIN = 0.075;
 const LEVEL = lookAt(0, 0), DOWN = lookAt(0, -1.4), CALM = { spot: [0, 0], haze: 0, reach: 1, rings: [] };

@@ -1,10 +1,11 @@
-// Архитектоны: белый город-башня и харьковский Госпром. Вырастают из ребра, стоят, звучат и складываются обратно. Рост человека = 1, шаги в шестнадцатых.
+// Архитектоны: белый город-башня, харьковские Госпром и «Зеркальная струя» (stream.js). Вырастают из ребра, стоят, звучат и складываются обратно. Рост человека = 1, шаги в шестнадцатых.
 // Замысел: docs/geometry/GEOMETRY.md, часть 2. Единственные гости с настоящим объёмом.
 import { PAPER, PIGMENTS } from '../compose.js';
 import { SIX } from '../score.js';
 import { PARENT } from './child.js';
 import { stance } from './draw.js';
 import { TALL, box, nearest } from './edges.js';
+import { stream, streamSounds } from './stream.js';
 import { apart } from '../space.js';
 
 const { red, blue, lemon, pink, navy, black, green } = PIGMENTS, RAD = Math.PI / 180;
@@ -59,15 +60,16 @@ const HOUSE = [
   floors: kind === 'mast' ? [] : Array.from({ length: 12 }, (_, n) => n).filter((n) => { const lo = 0.07 + n * FLOOR; return lo >= from + 0.03 && lo + 0.125 <= to - 0.04; }) }));
 
 /**
- * Два архитектона. half: половина ширины. aside: сколько от неё до человека. shape: силуэт ящиками, слева, справа и сверху.
+ * Три архитектона. half: половина ширины. aside: сколько от неё до человека. shape: силуэт ящиками, слева, справа и сверху.
  * light: когда приходит свет. На белом городе он идёт слева направо, в Госпроме зажигает окна этаж за этажом и остаётся.
  */
 export const PLANS = {
   tower: { bars: CITY, half: 1.7, aside: 0.55, light: 96, shade: 2.4, shape: [[-1.7, 1.7, 0.9], [-1.3, 1.25, 1.55], [-0.98, 0.98, 2.55], [-0.4, 0.42, 3.15], [-0.24, 0.24, 5.05]] },
   gosprom: { bars: HOUSE, half: 2.95, aside: 0.5, light: 88, shade: 4, shape: [[-2.95, 2.95, 1.2], [-2.45, 2.45, 2.4], [-1.18, 1.18, 3.15], [0.6, 0.88, 4.7]] },
+  stream: { half: 2.05, aside: 0.5, shade: 2.8, shape: [[-2.11, 1.99, 0.62], [-2.05, 2.05, 1.12], [-1.02, 1.02, 3.3], [-0.85, 0.85, 3.7], [-0.47, 0.47, 4.4], [-0.1, 0.1, 5.1]] },
 };
 /** Нота по высоте верха: выше брус, выше нота. */
-for (const plan of Object.values(PLANS)) { const tops = [...new Set(plan.bars.map((b) => b.to))].sort((a, b) => a - b); for (const b of plan.bars) b.note = Math.round((tops.indexOf(b.to) / (tops.length - 1)) * 9); }
+for (const plan of [PLANS.tower, PLANS.gosprom]) { const tops = [...new Set(plan.bars.map((b) => b.to))].sort((a, b) => a - b); for (const b of plan.bars) b.note = Math.round((tops.indexOf(b.to) / (tops.length - 1)) * 9); }
 
 const SIDE = { arml: [-0.1, 0.74, -0.18, 0.46], armr: [0.1, 0.74, 0.18, 0.46] };
 /** Смотрит вверх: голова откинута. */
@@ -76,6 +78,11 @@ const poses = { ...PARENT.poses, look: { ...LOOK, ...SIDE }, point: { ...LOOK, a
 /** Двое у подножия. Первый несёт и саму башню. */
 export const GUIDE = { ...PARENT, title: 'архитектон', poses, prop: tower, colors: [blue, lemon, PAPER, black, green], parts: PARENT.parts.map((p) => ({ ...p, color: { left: blue, arml: blue, right: lemon, armr: lemon }[p.name] ?? p.color })) };
 export const GUEST = { ...PARENT, title: 'зритель', poses, colors: [pink, navy, PAPER, black, red] };
+
+/** У Госпрома и «Струи» второй в цветах герба Харькова: зелёный и золото рога изобилия. Первый и так жёлто-синий. */
+const FIELD = [22, 134, 66], HORN = [232, 150, 50];
+export const KHARKIV = { ...GUEST, title: 'харьковчанин', colors: [FIELD, HORN, PAPER, black], parts: PARENT.parts.map((p) => ({ ...p, color: { left: FIELD, arml: FIELD, right: HORN, armr: HORN }[p.name] ?? p.color })) };
+PLANS.gosprom.guest = PLANS.stream.guest = KHARKIV;
 
 /** Силуэт ступенчатой горой, в ростах: слева, справа, снизу, сверху. */
 export const outline = ({ shape }, k) => shape.map(([a, b, top]) => [a * k, b * k, 0.04, top * k]);
@@ -105,7 +112,8 @@ export function lots(edge, kind) {
 /** Ход двоих и все звуки. */
 export function building({ bars, light }) {
   const person = (at, up) => [{ at, pose: 'stand', in: 0 }, { at: at + 2, pose: 'stand', in: 1 }, { at: at + 4, pose: 'stand' }, { at: GROW + 16, pose: 'look' }, ...(up ? [{ at: TRUNK + 6, pose: 'point' }, { at: 88, pose: 'look' }] : []), { at: GONE, pose: 'stand' }, { at: LAST, pose: 'stand', in: 1 }, { at: LAST + 2, pose: 'stand', in: 0 }];
-  const sounds = [];
+  const sounds = [], men = [person(4, true), person(8, false)];
+  if (!bars) return { men, sounds: [...streamSounds(GROW, FOLD), { at: TRUNK, kind: 'trunk', shake: 0.45 }], end: END };
   const loud = new Set([48]);
   for (const b of bars) { if (loud.has(b.at)) continue; loud.add(b.at); sounds.push({ at: GROW + b.at, kind: b.kind === 'bridge' ? 'span' : 'stone', k: b.note }); }
   sounds.push({ at: TRUNK, kind: 'trunk', shake: 0.45 });
@@ -116,7 +124,7 @@ export function building({ bars, light }) {
     if (lit !== false) sounds.push({ at: light + n, kind: 'facade', k: lit });
     sounds.push({ at: FOLD + n, kind: 'pebble', k: down.note });
   }
-  return { men: [person(4, true), person(8, false)], sounds, end: END };
+  return { men, sounds, end: END };
 }
 
 /** Сколько бруса выросло: маленький перелёт и возврат. */
@@ -141,7 +149,9 @@ function tower(v, f, out, left) {
   const plan = Math.min(smooth(v.pos / 12), 1 - smooth((v.pos - GONE) / 6)) * left;
   if (plan > 0.01) quad([put(-half, 0, 0.37), put(-half + 2 * half * plan, 0, 0.37), put(-half + 2 * half * plan, 0.09, 0.37), put(-half, 0.09, 0.37)], N, tint(PAPER, 1.02), 2 * half, 0.09, 200);
   let top = 0;
-  for (const b of bars) {
+  // «Струя» не из одних брусьев: рисует себя сама. Складывается в обратном порядке, верх первым.
+  if (!bars) top = stream({ put, quad, tint, N, T, U, L, k, left, pos: v.pos, thin: THIN / k, line: LINE, rise: (at, long = 1) => grown({ at, long, fold: at >= 48 ? 0 : 15 - Math.floor((at * 13) / 38) }, v.pos) * left });
+  for (const b of bars ?? []) {
     const g = grown(b, v.pos) * left;
     if (g <= 0.01) continue;
     const wide = Math.max(b.wide, Math.min(0.22, THIN / k)), thick = b.to - b.from, [x0, x1] = [b.x - wide / 2, b.x + wide / 2], z1 = b.z + b.deep / 2, z0 = b.z - b.deep / 2;

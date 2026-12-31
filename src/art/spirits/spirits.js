@@ -40,7 +40,7 @@ function dicer(seed) {
 const siteOf = (kind, { edge, other }) => `${kind} ${edge.plate.id} ${other?.id ?? ''}`;
 const KINDS = ['plane', 'riders', 'carpenters'], GROUPS = new Set(KINDS), FIELD = [...MACHINES, 'train', 'field'], SCENES = ['child', 'cow', 'seesaw', 'kite'];
 /** Архитектон: раз в столько кругов музыки, где может начаться. Пока ему пора, новые машины и сценки ждут, но не дольше. */
-const SELDOM = 2, TOWERS = ['tower', 'gosprom'], RISE = new Set(['рост', 'тема']);
+const SELDOM = 2, TOWERS = ['tower', 'gosprom', 'stream'], RISE = new Set(['рост', 'тема']);
 /** Сколько сценки и машины ждут поезда или всадников, и сколько поезд ждёт свою пластину. */
 const GRAND = 8 * BAR, PATIENT = 4 * BAR;
 /** Сценок за круг музыки и такты между ними. */
@@ -280,8 +280,8 @@ export class Spirits {
   /** Свободно: ни группы, ни машины, не больше одного одиночки. Архитектоны по очереди, первого выбирает случай. Из мест сначала самые большие. */
   #raise(lens, now, crowd, alone) {
     if (crowd || this.farm?.busy || this.farm?.run || alone > 1) return false;
-    const luck = new Map(this.#hang.body.plates.map((q) => [q, this.#dice()])), T = this.#tower, mine = T.kind ? TOWERS.find((v) => v !== T.kind) : TOWERS[this.#dice() < 0.5 ? 0 : 1];
-    const list = this.#lots.filter((p) => this.#free(p.edge.plate) && this.#whole(p, lens)).sort((a, b) => (b.kind === mine) - (a.kind === mine) || b.high - a.high || luck.get(b.edge.plate) - luck.get(a.edge.plate));
+    const luck = new Map(this.#hang.body.plates.map((q) => [q, this.#dice()])), T = this.#tower, from = T.kind ? TOWERS.indexOf(T.kind) + 1 : Math.floor(this.#dice() * TOWERS.length), turn = (p) => (TOWERS.indexOf(p.kind) - from + 2 * TOWERS.length) % TOWERS.length;
+    const list = this.#lots.filter((p) => this.#free(p.edge.plate) && this.#whole(p, lens)).sort((a, b) => turn(a) - turn(b) || b.high - a.high || luck.get(b.edge.plate) - luck.get(a.edge.plate));
     let men = null, spot = null;
     for (const p of list) if ((men = this.#building(p))) { spot = p; break; }
     if (!men) { T.next = now + PATIENT; T.until = null; return false; }
@@ -299,7 +299,7 @@ export class Spirits {
     const { edge, plan, high, s, men: spots, first } = place, { men, sounds, end } = building(plan), put = (list, stop, face) => list.map((k) => { const line = !edge.hidden(stop); return { ...PLAIN, ...(k.in === undefined ? {} : k.in ? HALFWAY(line) : GONE(line)), at: k.at, pose: k.pose, stop, face }; });
     const rooms = [...outline(plan, high / 5).map((r) => box(first, r)), ...spots.map((p) => box(p, edge.walk))];
     if (this.#crosses(rooms)) return null;
-    const two = this.#cast(place, s, rooms, sounds, [[GUIDE, edge, put(men[0], spots[0], 1), 0, end], [GUEST, edge, put(men[1], spots[1], -1), 0, end]]);
+    const two = this.#cast(place, s, rooms, sounds, [[GUIDE, edge, put(men[0], spots[0], 1), 0, end], [plan.guest ?? GUEST, edge, put(men[1], spots[1], -1), 0, end]]);
     for (const v of two) v.tower = true;
     return two;
   }

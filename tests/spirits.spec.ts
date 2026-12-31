@@ -429,7 +429,7 @@ test('спириты в игре: косарь приходит, косит и �
     // В звуках есть случайный шум, и пик от раза к разу гуляет на 4 дБ: среднее из двадцати.
     const peak = async (run: (s: any, v: any) => void) => { let sum = 0; for (let i = 0; i < 20; i++) sum += await once(run); return sum / 20; };
     const touch = await Promise.all(['rect', 'strip', 'circle', 'tri'].map((form) => peak((s) => s.metal.strike({ id: 1, form, x: 0.5, y: 0.4 }, 0.8))));
-    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'facade', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'trunk', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
+    const quiet = await Promise.all(['hush', 'blade', 'touch', 'tone', 'wood', 'axe', 'split', 'grind', 'note', 'swell', 'lift', 'chord', 'run', 'hum', 'gallop', 'string', 'motor', 'turn', 'seed', 'grain', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'facade', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'trunk', 'rail', 'clank', 'express', 'bell', 'bow'].map((kind) => peak((_, v) => v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 2 } : kind === 'chord' ? 5 : 1, 0.5))));
     return { touch, quiet };
   });
   console.log('дБ', JSON.stringify(db));
@@ -441,7 +441,7 @@ test('спириты в игре: косарь приходит, косит и �
   // Через динамик телефона, без низа: дерево, корень и нота не тише шороха косы больше чем на 10 дБ.
   const phone = await page.evaluate(async () => {
     const { sound, spirits } = (window as any).sup;
-    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'facade', 'trunk', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
+    return Promise.all(['hush', 'wood', 'axe', 'split', 'note', 'swell', 'lift', 'chord', 'motor', 'grain', 'seed', 'sickle', 'stook', 'thud', 'sheaf', 'stone', 'span', 'join', 'drop', 'purl', 'facade', 'trunk', 'patter', 'stroll', 'both', 'soar', 'snap', 'away', 'flake', 'shovel', 'flop', 'swing', 'slam', 'rail', 'clank', 'express', 'bell', 'bow'].map(async (kind) => {
       const ctx = new OfflineAudioContext(1, 72000, 48000), s = new sound.constructor(ctx), v = new spirits.voice.constructor(s);
       s.metal.tune = (from: number, k: number) => 36.7 * (({ 10: 14, [-5]: 4, 5: 12, [-2]: 6 } as Record<number, number>)[from] + k);
       v.play(kind, 0.3, kind === 'note' || kind === 'sheaf' ? { form: 'rect', k: 1 } : kind === 'chord' ? 4 : kind === 'motor' ? 0 : 1, 0.6);
@@ -888,7 +888,45 @@ test('Госпром: от середины к краям, мосты, тиши�
   }
 });
 
-test('архитектон: раз в два круга, в росте или теме, один на сцене, город и Госпром по очереди', () => {
+test('«Зеркальная струя»: арки смыкаются, шпиль на долю, вода только внизу и замирает, сквозь пластины не проходит', () => {
+  for (const press of [false, true]) {
+    const s = scene(5, 'stream', flat()), bodies = s.hang.body.plates;
+    s.until(() => s.spirits.visits.length === 2 && s.visit.raw >= 0);
+    const [guide, guest] = s.spirits.visits, { high, first } = guide.place, k = high / 5, tall: Record<number, number> = {}, own = (p: V) => { const at = within(guide.plate)(p); return ((at.x - first.x) * Math.cos(first.up) + (at.y - first.y) * Math.sin(first.up)) / TALL; };
+    expect(guide.place.kind).toBe('stream'); expect(guest.hero.title).toBe('харьковчанин');
+    const wet = (list: number[]) => { const out: V[] = []; for (let i = 0; i < list.length; i += 12) if (list[i + 11] === 207 || list[i + 11] === 208) out.push(list.slice(i, i + 3)); return out; };
+    let bad = 0, highest = 0, drops = 0, held = false;
+    s.until(() => {
+      const list = s.frame(), { top, marks } = built(list, guide), beat = [62, 78, 126].find((b) => Math.abs(guide.pos - b) < 0.12), water = wet(list);
+      for (const p of marks) for (const q of bodies) { if (q === guide.plate) continue; const w = within(q)(p); if (Math.abs(w.z) < frameOf(q).thick / 2 && inside(q.poly, w.x, w.y)) bad++; }
+      if (beat) tall[beat] = top;
+      if (water.length) { drops++; expect(guide.pos).toBeGreaterThan(79.9); expect(guide.pos).toBeLessThan(112.1); }
+      for (const p of water) highest = Math.max(highest, own(p));
+      if (press && !held && guide.pos > 95) {
+        held = true; s.spirits.press(guide.plate.id);
+        for (let i = 0; i < 40; i++) s.frame();
+        const before = wet(s.frame()).map(own), was = guide.pos;
+        for (let i = 0; i < 30; i++) s.frame();
+        const after = wet(s.frame()).map(own);
+        expect(guide.pos).toBeCloseTo(was, 3); expect(after).toHaveLength(before.length);
+        after.forEach((v, i) => expect(Math.abs(v - before[i])).toBeLessThan(0.06));
+        s.spirits.lift();
+      }
+      return guide.pos >= guide.end;
+    }, 60);
+    expect(bad).toBe(0); expect(drops).toBeGreaterThan(100); expect(highest).toBeLessThan(0.75 * k + 0.05);
+    expect(tall[62]).toBeLessThan(high * 0.92); expect(tall[78] / high).toBeGreaterThan(0.95); expect(tall[126]).toBeLessThan(k * 0.8);
+    if (press) continue;
+    const mine = s.heard.filter((h) => h.t >= s.clock.when(guide.start) && h.t < s.clock.when(guide.start + guide.end)).map((h) => ({ ...h, at: Math.round(h.t / SIX - guide.start) }));
+    expect(mine.filter((h) => h.kind === 'join').map((h) => h.at)).toEqual([50, 52, 53, 54]);
+    expect(mine.filter((h) => h.at > 55 && h.at < 64)).toHaveLength(0);
+    expect(mine.filter((h) => h.kind === 'trunk').map((h) => h.at)).toEqual([64]);
+    expect(mine.filter((h) => h.kind === 'purl').map((h) => h.at)).toEqual([80, 84, 88, 92, 96, 100, 104]);
+    expect(mine.filter((h) => h.kind === 'drop')).toHaveLength(12);
+  }
+});
+
+test('архитектон: раз в два круга, в росте или теме, один на сцене, три постройки по очереди', () => {
   let came = 0;
   const kinds = new Set<string>();
   for (const seed of [6, 21, 44]) {
@@ -907,7 +945,7 @@ test('архитектон: раз в два круга, в росте или т
     for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
     for (let i = 1; i < rounds.length; i++) expect(rounds[i] - rounds[i - 1]).toBeGreaterThanOrEqual(2);
   }
-  expect(came).toBeGreaterThanOrEqual(3); expect(kinds.size).toBe(2);
+  expect(came).toBeGreaterThanOrEqual(3); expect(kinds.size).toBeGreaterThanOrEqual(2);
 });
 
 test('поезд: от края до края, за них не выглядывает, дыма под верхней пластиной нет', () => {

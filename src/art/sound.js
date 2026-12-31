@@ -2,7 +2,7 @@
 import { Metal } from './metal.js';
 import { BAR, DRONE, SIX, makeBar, makeForm, metalPitch, ownNote } from './score.js';
 
-const LOOKAHEAD = 0.12, LEVEL = 2, HEADROOM = 0.76, MOST = 44, HOT = 8;
+const LOOKAHEAD = 0.12, LEVEL = 1.6, HEADROOM = 0.76, MOST = 44, HOT = 8;
 const VOICES = {
   bass: { level: 0.15, pan: 0, room: 0.03, echo: 0 },
   arp: { level: 0.58, pan: 0.28, room: 0.14, echo: 0.34 },

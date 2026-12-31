@@ -4,7 +4,7 @@ const MOST = 3;
 /** Нижняя ступень металла у каждой формы, как в metal.js. */
 const BASE = { tri: 10, rect: -5, strip: 5, line: 5, circle: -2, half: -2 };
 /** Тихая подкладка уступает последнее место ударам в долю. */
-const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor', 'patter', 'stroll']);
+const UNDER = new Set(['hush', 'tone', 'grind', 'swell', 'hum', 'run', 'gallop', 'motor', 'patter', 'stroll', 'soar', 'flake']);
 /** Поезд звучит целиком: в счёт трёх голосов не идёт и никому не уступает. */
 const GRAND = new Set(['rail', 'clank', 'express']);
 
@@ -22,13 +22,13 @@ export class Voice {
    * kind: hush шорох перед долей, blade металл косы, tone полёт квадрата, touch его посадка, wood удар топора, split раскол,
    * grind лезвие на колесе, note своя нота пластины { form, k }, swell корень набухает,
    * hum самолёт, слева направо, lift спортсмен поднял руки, chord их аккорд, k человек, run бег, gallop галоп, string прыжок на мосту,
-   * patter шаг малыша, stroll шаг папы, both шаг вдвоём, swing качели, k 1 другой конец, выше, slam папа сел, bell колокольчик коровы, bow она упёрлась, низко и тягуче, k 1 пошла, выше и короче, sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал, rail колёса поезда по стыку, clank молот по рельсу, express аккорд поезда, такт { bar: который, from, to: откуда и куда едет, last: уходит за край }. long: секунды.
+   * patter шаг малыша, stroll шаг папы, both шаг вдвоём, swing качели, k 1 другой конец, выше, slam папа сел, bell колокольчик коровы, bow она упёрлась, низко и тягуче, k 1 пошла, выше и короче, sickle срез серпом, thud вязанка встала, sheaf вязанка ушла { form, k }, motor трактор на каждой восьмой, k 1 стоит, turn его разворот, seed сеялка положила бугорок, sprout он подпрыгнул в волне, grain комбайн его собрал, rail колёса поезда по стыку, clank молот по рельсу, express аккорд поезда, такт { bar: который, from, to: откуда и куда едет, last: уходит за край }, soar тон змея по ступеням, snap лопнула нитка, away тон уходит вверх, flake снежинка легла, shovel лопата, flop прыжок в сугроб. long: секунды.
    */
   play(kind, t, k = 0, long = 0) {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (!metal.tune || (!GRAND.has(kind) && this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0))) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, split: 0.4, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.12, thud: 0.12, sheaf: 0.24, seed: 0.12, sprout: 0.12, grain: 0.22, snap: 0.1, flake: 0.3, shovel: 0.24, flop: 0.3 }[kind] ?? long;
     if (!GRAND.has(kind)) this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -45,9 +45,9 @@ export class Voice {
     else if (kind === 'gallop') this.#gallop(metal.tune(-5, 0), t, long);
     else if (kind === 'motor') this.#wood(metal.tune(-5, 0), t, k ? 0.016 : 0.024);
     else if (kind === 'turn') this.#ring(metal.tune(5, k), t, 0.018, 0.4);
-    else if (kind === 'sickle') { this.#ring(metal.tune(10, k + 2), t, 0.018, 0.15); this.#noise(t, 0.05, 6800, 1.6, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.035, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.045); }); }
-    else if (kind === 'thud') { this.#pluck(metal.tune(-5, 0), t, 0.02); this.#pluck(metal.tune(-5, 0) * 4, t, 0.012); }
-    else if (kind === 'sheaf') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.01, 0.9); this.#ring(f * (f < 220 ? 4 : 2), t, 0.013, 0.8); }
+    else if (kind === 'sickle') { this.#ring(metal.tune(10, k + 2), t, 0.0212, 0.15); this.#noise(t, 0.05, 6800, 1.6, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.041, t + 0.002); g.exponentialRampToValueAtTime(0.0001, t + 0.045); }); }
+    else if (kind === 'thud') { this.#pluck(metal.tune(-5, 0), t, 0.028); this.#pluck(metal.tune(-5, 0) * 4, t, 0.017); }
+    else if (kind === 'sheaf') { const f = metal.tune(BASE[k.form], k.k); this.#ring(f, t, 0.013, 0.9); this.#ring(f * (f < 220 ? 4 : 2), t, 0.017, 0.8); }
     else if (kind === 'patter') this.#trip(metal.tune(10, k), t);
     else if (kind === 'stroll') this.#step(metal.tune(-5, 0), t);
     else if (kind === 'both') { this.#step(metal.tune(-5, 0), t, 0.62); this.#trip(metal.tune(10, k), t); }
@@ -55,6 +55,12 @@ export class Voice {
     else if (kind === 'slam') { for (const n of [0, 3]) this.#ring(metal.tune(5, n) * 2, t, 0.009, 0.6); this.#step(metal.tune(-5, 0), t, 0.6); }
     else if (kind === 'bell') this.#ring(metal.tune(10, k + 1), t, 0.022, 0.35);
     else if (kind === 'bow') this.#bow(metal.tune(-5, k ? 2 : 0) * 2, t, long);
+    else if (kind === 'soar') this.#soar(metal.tune(5, k) * 2, t, long);
+    else if (kind === 'snap') { this.#pluck(metal.tune(10, 4) * 2, t, 0.019); this.#noise(t, 0.04, 4200, 1.2, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.058, t + 0.001); g.exponentialRampToValueAtTime(0.0001, t + 0.03); }); }
+    else if (kind === 'away') this.#soar(metal.tune(5, k) * 2, t, long, 2.6);
+    else if (kind === 'flake') this.#ring(metal.tune(10, k) * 2, t, 0.013, 0.3);
+    else if (kind === 'shovel') this.#noise(t, 0.24, k ? 2500 : 2100, 0.9, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.055, t + 0.05); g.exponentialRampToValueAtTime(0.0001, t + 0.23); });
+    else if (kind === 'flop') { for (const [ratio, level, sec] of [[1, 0.02, 0.3], [2, 0.015, 0.22], [4, 0.0095, 0.12]]) this.#osc(metal.tune(-5, 0) * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + 0.006); g.exponentialRampToValueAtTime(0.0001, end); }); this.#noise(t, 0.2, 700, 0.8, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.05, t + 0.006); g.exponentialRampToValueAtTime(0.0001, t + 0.18); }); }
     else if (kind === 'seed') this.#pluck(metal.tune(5, k), t, 0.03);
     else if (kind === 'sprout') this.#pluck(metal.tune(5, k), t, 0.02);
     else if (kind === 'grain') this.#ring(metal.tune(5, k) * 2, t, 0.024, 0.5);
@@ -77,6 +83,16 @@ export class Voice {
     g.gain.setValueAtTime(0, from); g.gain.linearRampToValueAtTime(0.042, t - 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     n.buffer = this.sound.white; n.connect(b).connect(g).connect(this.out);
     n.start(from, 1.3, t - from + 0.06);
+  }
+  /** Змей в небе: чистый тон без атаки. up: во сколько раз уходит вверх и гаснет. */
+  #soar(f, t, long, up = 1) {
+    const c = this.sound.ctx, end = t + long + (up > 1 ? 0 : 0.12);
+    for (const [ratio, level] of [[1, 0.024], [2, 0.0075]]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(f * ratio, t); if (up > 1) o.frequency.exponentialRampToValueAtTime(f * ratio * up, end);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + 0.09); if (up === 1) g.gain.setValueAtTime(level, t + long * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, end);
+      o.connect(g).connect(this.out); o.start(t); o.stop(end + 0.01);
+    }
   }
   /** Тонкий металл: доли не целые, как у полосы под пальцем. */
   #ring(f, t, level, time) {
@@ -171,9 +187,9 @@ export class Voice {
     const six = 60 / 108 / 4, hits = [];
     for (let i = 0; i * six < long; i++) if (i % 4 < 3) hits.push([t + i * six, Math.sin(Math.PI * Math.min(1, (i * six + six) / (long + six))) * (i % 4 === 2 ? 1 : 0.65)]);
     const beat = (g, level, end) => { g.setValueAtTime(0, t); for (const [at, v] of hits) { g.setValueAtTime(0.0001, at); g.linearRampToValueAtTime(level * v + 0.0001, at + 0.002); g.exponentialRampToValueAtTime(0.0001, at + 0.06); } g.linearRampToValueAtTime(0, end); };
-    this.#osc(f, t, long + 0.1, (g, end) => beat(g, 0.012, end));
-    this.#osc(f * 4, t, long + 0.1, (g, end) => beat(g, 0.012, end));
-    this.#noise(t, long + 0.1, 1900, 1.2, (g) => beat(g, 0.042, t + long + 0.1));
+    this.#osc(f, t, long + 0.1, (g, end) => beat(g, 0.0172, end));
+    this.#osc(f * 4, t, long + 0.1, (g, end) => beat(g, 0.0172, end));
+    this.#noise(t, long + 0.1, 1900, 1.2, (g) => beat(g, 0.06, t + long + 0.1));
   }
   /** Бег: тихие шестнадцатые, дальше и дальше. */
   #run(t, long) {

@@ -28,7 +28,7 @@ export class Voice {
     this.#busy = this.#busy.filter((v) => v.to > t);
     const { metal } = this.sound;
     if (!metal.tune || (!GRAND.has(kind) && this.#busy.length >= MOST - (UNDER.has(kind) ? 1 : 0))) return;
-    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, axe: 0.18, split: 0.5, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.3, stook: 0.25, thud: 0.12, sheaf: 0.24, stone: 0.12, pebble: 0.1, facade: 0.13, seed: 0.12, sprout: 0.12, grain: 0.22, snap: 0.1, flake: 0.3, shovel: 0.24, flop: 0.3 }[kind] ?? long;
+    const note = { hush: 0.2, blade: 0.5, touch: 0.35, wood: 0.12, axe: 0.18, split: 0.5, note: 1, lift: 0.4, chord: 1.2, string: 0.9, motor: 0.08, turn: 0.4, patter: 0.08, stroll: 0.12, both: 0.12, swing: 0.3, slam: 0.35, bell: 0.2, sickle: 0.3, stook: 0.25, thud: 0.12, sheaf: 0.24, stone: 0.12, span: 0.16, pebble: 0.1, facade: 0.13, seed: 0.12, sprout: 0.12, grain: 0.22, snap: 0.1, flake: 0.3, shovel: 0.24, flop: 0.3 }[kind] ?? long;
     if (!GRAND.has(kind)) this.#busy.push({ to: t + note });
     if (kind === 'hush') this.#hush(t);
     else if (kind === 'blade') this.#ring(metal.tune(5, k), t, 0.022, 0.42);
@@ -64,6 +64,7 @@ export class Voice {
     else if (kind === 'shovel') this.#noise(t, 0.24, k ? 2500 : 2100, 0.9, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.055, t + 0.05); g.exponentialRampToValueAtTime(0.0001, t + 0.23); });
     else if (kind === 'flop') { for (const [ratio, level, sec] of [[1, 0.02, 0.3], [2, 0.015, 0.22], [4, 0.0095, 0.12]]) this.#osc(metal.tune(-5, 0) * ratio, t, sec, (g, end) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(level, t + 0.006); g.exponentialRampToValueAtTime(0.0001, end); }); this.#noise(t, 0.2, 700, 0.8, (g) => { g.setValueAtTime(0, t); g.linearRampToValueAtTime(0.05, t + 0.006); g.exponentialRampToValueAtTime(0.0001, t + 0.18); }); }
     else if (kind === 'stone') this.#stone(metal.tune(-5, k) * 2, t);
+    else if (kind === 'span') this.#span(metal.tune(-5, k) * 2, metal.tune(-5, k + 2) * 2, t);
     else if (kind === 'pebble') this.#stone(metal.tune(-5, k) * 2, t, 0.6);
     else if (kind === 'facade') this.#facade(metal.tune(-5, k) * 2, t);
     else if (kind === 'trunk') this.#trunk((n) => metal.tune(-5, n), t);
@@ -232,6 +233,11 @@ export class Voice {
   #stone(f, t, force = 1) {
     for (const [ratio, level, sec] of [[1, 0.0085, 0.13], [4, 0.0125, 0.15], [6.1, 0.0065, 0.1]]) this.#hit(f * ratio, t, sec, level * force);
     this.#tick(t, 0.05, 3700, 2.2, 0.055 * force); this.#tick(t + 0.012, 0.11, 5600, 2.2, 0.066 * force);
+  }
+  /** Мост лёг между корпусами: один конец, за ним другой, и балка звенит. */
+  #span(f, high, t) {
+    this.#stone(f, t, 0.75); this.#stone(high, t + 0.07, 0.75);
+    for (const [ratio, level] of [[4, 0.007], [6.3, 0.004]]) this.#hit(high * ratio, t + 0.07, 0.5, level);
   }
   /** Свет коснулся бруса: та же нота чище и дольше, камень запел. */
   #facade(f, t) {
